@@ -8,6 +8,17 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Built with Tauri](https://img.shields.io/badge/Tauri-2-24C8DB)](https://tauri.app/)
 
+## ⚠️ 重要说明：NodePulse 只是一个壳
+
+**NodePulse 本身不实现任何代理协议，也不包含协议内核实现。**它只是一个桌面外壳（壳），负责界面展示、订阅拉取与解析、节点整理与测速调度、导出、局域网分享、转换网关调度，以及内核进程的启动/停止与路由选择。
+
+所有真正的功能与协议实现都由独立的内核与转换模块完成：
+
+- 节点连接、协议握手、延迟测试、测速与流量转发 → **mihomo / sing-box / Xray** 内核
+- 订阅格式转换与规则增强 → **subconverter-ng / SubConverter-Extended**
+
+**如果遇到节点协议不支持、协议组合被拒绝、推送/测速失败等情况，请升级对应的内核模块**：打开「设置 → 模块管理」，检查并更新 `mihomo`、`sing-box`、`xray` 或转换模块到最新版本，再重新推送/测速。NodePulse 壳本身不会自行补齐协议实现；协议支持范围取决于你正在使用的内核版本。
+
 ---
 
 ## 下载安装
