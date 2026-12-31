@@ -3,55 +3,286 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>订阅链接转换 · NodePulse</title>
 <style>
-  :root { --bg:#0e1626; --panel:#141d30; --line:#26324a; --text:#e8edf7; --muted:#8b98b3; --blue:#3b82f6; --green:#22c55e; --red:#ef4444; }
+  :root {
+    --bg: #eef4fd;
+    --bg-glow: #e2edff;
+    --panel: rgba(255, 255, 255, 0.86);
+    --panel-solid: #ffffff;
+    --panel-2: #f6f9ff;
+    --input-bg: #f8fbff;
+    --line: #dfe8f5;
+    --line-strong: #c3d4ec;
+    --text: #0d1a33;
+    --text-2: #2c3d5c;
+    --muted: #64758f;
+    --faint: #93a3bc;
+    --primary: #1f63f0;
+    --primary-2: #0f4fdc;
+    --primary-soft: #e8f1ff;
+    --green: #0c9668;
+    --green-soft: #e5f7ef;
+    --red: #d63748;
+    --red-soft: #feecef;
+    --violet: #6f56ee;
+    --violet-soft: #efecff;
+    --radius: 18px;
+    --shadow: 0 18px 50px -18px rgba(24, 58, 128, 0.22), 0 4px 14px rgba(31, 63, 120, 0.05);
+    --shadow-soft: 0 2px 8px rgba(31, 63, 120, 0.06);
+    --ring: 0 0 0 4px rgba(31, 99, 240, 0.14);
+    --ease: cubic-bezier(0.2, 0.75, 0.2, 1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #071224;
+      --bg-glow: #0b1f3f;
+      --panel: rgba(15, 30, 56, 0.82);
+      --panel-solid: #0f1e38;
+      --panel-2: #13264a;
+      --input-bg: #0b1930;
+      --line: #1e355a;
+      --line-strong: #2d4a79;
+      --text: #e9f1ff;
+      --text-2: #c7d6ee;
+      --muted: #93a8ca;
+      --faint: #6f86a9;
+      --primary: #5a95ff;
+      --primary-2: #3c7dfc;
+      --primary-soft: rgba(72, 134, 255, 0.16);
+      --green: #3bd19c;
+      --green-soft: rgba(35, 190, 134, 0.15);
+      --red: #ff7c88;
+      --red-soft: rgba(255, 95, 110, 0.15);
+      --violet: #a58fff;
+      --violet-soft: rgba(140, 116, 255, 0.16);
+      --shadow: 0 22px 60px -18px rgba(0, 0, 0, 0.65), 0 4px 14px rgba(0, 0, 0, 0.25);
+      --shadow-soft: 0 3px 10px rgba(0, 0, 0, 0.25);
+      --ring: 0 0 0 4px rgba(90, 149, 255, 0.22);
+    }
+  }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font: 14px/1.6 "Microsoft YaHei","PingFang SC",system-ui,sans-serif; }
-  .wrap { max-width: 780px; margin: 0 auto; padding: 28px 16px 48px; }
-  h1 { text-align:center; font-size: 26px; margin: 8px 0 4px; letter-spacing: 1px; }
-  .sub { text-align:center; color:var(--muted); margin-bottom: 22px; }
-  .tabs { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin-bottom: 14px; }
-  .tab { padding: 8px 14px; border-radius: 8px; border:1px solid var(--line); background: transparent; color: var(--muted); cursor:pointer; font-size: 13px; }
-  .tab.active { background: var(--blue); border-color: var(--blue); color:#fff; font-weight:600; }
-  .card { background: var(--panel); border:1px solid var(--line); border-radius: 14px; padding: 18px; }
-  label { display:block; color: var(--muted); font-size: 12.5px; margin: 12px 0 5px; }
-  input[type=text], textarea, select { width:100%; background:#0f1729; color:var(--text); border:1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 14px; font-family: inherit; outline:none; }
-  input[type=text]:focus, textarea:focus, select:focus { border-color: var(--blue); }
-  textarea { resize: vertical; min-height: 66px; }
-  .row { display:flex; gap: 12px; }
-  .row > div { flex:1; min-width: 0; }
-  .btn { display:block; width:100%; margin-top: 18px; padding: 13px; border:0; border-radius: 10px; background: linear-gradient(90deg,#2f8cff,#3b6fff); color:#fff; font-size: 16px; font-weight: 700; cursor:pointer; }
-  .btn:disabled { opacity:.6; cursor: default; }
-  .btn.small { width:auto; margin:0; padding: 8px 14px; font-size: 13px; display:inline-block; }
-  .btn.ghost { background:#1c2942; border:1px solid var(--line); }
-  .result { margin-top: 16px; display:none; }
-  .result.ok { display:block; }
-  .ok-title { color: var(--green); font-weight: 700; margin-bottom: 8px; }
-  .url-row { display:flex; gap: 8px; align-items:stretch; }
-  .url-row input { flex:1; font-size: 12px; font-family: ui-monospace,Consolas,monospace; }
-  .meta { color: var(--muted); font-size: 12.5px; margin-top: 8px; }
-  .actions { display:flex; gap: 8px; flex-wrap:wrap; margin-top: 10px; }
-  .err { margin-top: 12px; color: var(--red); white-space: pre-wrap; word-break: break-all; display:none; }
-  .err.show { display:block; }
-  .loading { margin-top: 12px; color: var(--muted); display:none; }
-  .loading.show { display:block; }
-  pre.preview { max-height: 200px; overflow:auto; margin-top: 12px; padding: 10px 12px; border-radius: 8px; background:#0b1220; border:1px solid var(--line); font-size: 11.5px; line-height:1.5; white-space:pre; }
-  .note { color: var(--muted); font-size: 12.5px; margin-top: 14px; }
-  .note code { color:#9cc2ff; }
-  h2 { font-size: 15px; margin: 28px 0 6px; color:#b9c8e6; }
-  p { margin: 6px 0; color:#aab7d0; }
-  @media (max-width: 560px) { .row { flex-direction: column; gap:0; } .url-row { flex-direction: column; } }
+  html { min-height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--text);
+    background: var(--bg);
+    font: 14px/1.55 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+    position: relative;
+  }
+  ::selection { background: rgba(42, 108, 255, 0.22); }
+
+  /* ---------- ambient background ---------- */
+  .bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+  .bg::before {
+    content: ""; position: absolute; inset: 0;
+    background:
+      radial-gradient(1100px 620px at 78% -8%, var(--bg-glow), transparent 62%),
+      radial-gradient(900px 520px at -10% 20%, color-mix(in srgb, var(--violet) 10%, transparent), transparent 60%),
+      radial-gradient(800px 500px at 50% 110%, color-mix(in srgb, var(--primary) 9%, transparent), transparent 60%);
+  }
+  .bg .grid {
+    position: absolute; inset: 0;
+    background-image: radial-gradient(color-mix(in srgb, var(--line-strong) 55%, transparent) 1px, transparent 1px);
+    background-size: 26px 26px;
+    -webkit-mask-image: radial-gradient(ellipse 70% 55% at 50% 0%, #000 0%, transparent 78%);
+    mask-image: radial-gradient(ellipse 70% 55% at 50% 0%, #000 0%, transparent 78%);
+    opacity: 0.55;
+  }
+  .orb { position: absolute; border-radius: 50%; filter: blur(70px); opacity: 0.55; animation: drift 16s ease-in-out infinite alternate; }
+  .orb-a { width: 340px; height: 340px; left: -90px; top: -60px; background: color-mix(in srgb, var(--primary) 42%, transparent); }
+  .orb-b { width: 300px; height: 300px; right: -70px; top: 120px; background: color-mix(in srgb, var(--violet) 34%, transparent); animation-delay: -6s; }
+  .orb-c { width: 260px; height: 260px; left: 38%; bottom: -140px; background: color-mix(in srgb, #23cfe0 34%, transparent); animation-delay: -10s; }
+  @keyframes drift { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(26px, 22px, 0) scale(1.08); } }
+
+  .wrap { position: relative; z-index: 1; max-width: 840px; margin: 0 auto; padding: 30px 20px 56px; }
+
+  /* ---------- header ---------- */
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 26px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: #fff;
+    background: linear-gradient(140deg, #3f86ff, #1f63f0 55%, #6f56ee);
+    box-shadow: 0 8px 20px -6px rgba(31, 99, 240, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .logo svg { width: 20px; height: 20px; }
+  .brand-name { font-weight: 700; font-size: 16px; letter-spacing: 0.2px; }
+  .brand-tag { font-size: 12px; color: var(--muted); margin-top: 1px; }
+  .hero-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+  h1 { margin: 0 0 6px; font-size: clamp(24px, 4vw, 32px); letter-spacing: 0.5px; font-weight: 760; line-height: 1.2;
+       background: linear-gradient(96deg, var(--text) 30%, color-mix(in srgb, var(--primary) 78%, var(--text)) 100%);
+       -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { margin: 0; color: var(--muted); font-size: 13.5px; }
+  .live {
+    flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; font-size: 12px; color: var(--text-2);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow-soft); backdrop-filter: blur(10px);
+  }
+  .live i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 22%, transparent); animation: pulseDot 2.4s ease-in-out infinite; }
+  @keyframes pulseDot { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--green) 6%, transparent); } }
+
+  /* ---------- main panel ---------- */
+  .panel {
+    position: relative; padding: 20px 22px 22px; border-radius: var(--radius);
+    background: var(--panel); border: 1px solid var(--line);
+    box-shadow: var(--shadow); backdrop-filter: blur(18px) saturate(1.2);
+    transition: border-color 0.3s var(--ease), box-shadow 0.3s var(--ease);
+  }
+  .panel::before {
+    content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+    background: linear-gradient(130deg, color-mix(in srgb, var(--primary) 45%, transparent), transparent 32%, transparent 68%, color-mix(in srgb, var(--violet) 35%, transparent));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude; opacity: 0.55; transition: opacity 0.3s var(--ease);
+  }
+  .panel:hover { box-shadow: 0 24px 60px -20px rgba(24, 58, 128, 0.3), 0 4px 14px rgba(31, 63, 120, 0.06); }
+  .panel:hover::before { opacity: 1; }
+
+  /* format tabs */
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 5px; margin-bottom: 16px; border-radius: 13px; background: color-mix(in srgb, var(--input-bg) 86%, var(--panel-solid)); border: 1px solid var(--line); }
+  .tab {
+    position: relative; flex: 1 1 auto; min-width: 72px; padding: 8px 10px; border-radius: 9px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); font-weight: 600; font-size: 12.8px; letter-spacing: 0.2px; cursor: pointer;
+    transition: color 0.2s var(--ease), background 0.2s var(--ease), box-shadow 0.25s var(--ease), transform 0.15s var(--ease);
+  }
+  .tab:hover { color: var(--text); background: color-mix(in srgb, var(--primary) 9%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 26%, transparent), 0 6px 16px -8px rgba(31, 99, 240, 0.45); transform: translateY(-1px); }
+  .tab:active { transform: translateY(0); }
+  .tab.active {
+    color: #fff; background: linear-gradient(135deg, #3d82ff, var(--primary) 55%, #3057e8);
+    box-shadow: 0 8px 20px -6px rgba(31, 99, 240, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  }
+  .tab.active:hover { color: #fff; transform: translateY(-1px); }
+
+  /* fields */
+  label { display: block; margin: 14px 0 6px; color: var(--text-2); font-size: 12.5px; font-weight: 600; letter-spacing: 0.2px; }
+  label .opt { color: var(--faint); font-weight: 500; margin-left: 4px; }
+  .field { position: relative; }
+  input[type="text"], textarea, select {
+    width: 100%; padding: 11px 13px; border-radius: 11px; border: 1px solid var(--line);
+    background: var(--input-bg); color: var(--text); font: inherit; font-size: 13.5px; outline: none; appearance: none;
+    transition: border-color 0.2s var(--ease), box-shadow 0.25s var(--ease), background 0.2s var(--ease);
+  }
+  input[type="text"]::placeholder, textarea::placeholder { color: var(--faint); }
+  input[type="text"]:hover, textarea:hover, select:hover { border-color: var(--line-strong); background: var(--panel-solid); }
+  input[type="text"]:focus, textarea:focus, select:focus { border-color: var(--primary); background: var(--panel-solid); box-shadow: var(--ring), 0 8px 22px -14px rgba(31, 99, 240, 0.55); }
+  textarea { resize: vertical; min-height: 74px; line-height: 1.6; }
+  select { padding-right: 34px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364758f' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 11px center; background-size: 15px; }
+  .row { display: flex; gap: 14px; }
+  .row > div { flex: 1; min-width: 0; }
+
+  /* primary action */
+  .go {
+    position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 9px;
+    width: 100%; margin-top: 20px; padding: 13px 18px; border: 0; border-radius: 12px; cursor: pointer;
+    color: #fff; font-size: 15.5px; font-weight: 700; letter-spacing: 1px;
+    background: linear-gradient(135deg, #3f87ff 0%, var(--primary) 45%, #3455e6 100%);
+    box-shadow: 0 12px 26px -10px rgba(31, 99, 240, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    transition: transform 0.18s var(--ease), box-shadow 0.25s var(--ease), filter 0.2s var(--ease);
+  }
+  .go::before {
+    content: ""; position: absolute; top: 0; left: -60%; width: 45%; height: 100%;
+    background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+    transform: skewX(-18deg); transition: left 0.55s var(--ease);
+  }
+  .go:hover { transform: translateY(-1.5px); filter: brightness(1.05); box-shadow: 0 16px 34px -10px rgba(31, 99, 240, 0.88), 0 0 0 4px rgba(31, 99, 240, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+  .go:hover::before { left: 120%; }
+  .go:active { transform: translateY(0) scale(0.995); }
+  .go:disabled { cursor: progress; filter: saturate(0.85) brightness(0.96); transform: none; }
+  .go .spin { display: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.4); border-top-color: #fff; animation: spin 0.8s linear infinite; }
+  .go.busy .spin { display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* feedback */
+  .loading { display: none; align-items: center; gap: 10px; margin-top: 14px; padding: 11px 14px; border-radius: 11px; background: var(--primary-soft); color: var(--primary-2); font-size: 13px; }
+  .loading.show { display: flex; }
+  .loading .bar { flex: 1; height: 4px; border-radius: 99px; overflow: hidden; background: color-mix(in srgb, var(--primary) 18%, transparent); }
+  .loading .bar i { display: block; width: 38%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, transparent, var(--primary), transparent); animation: slide 1.2s ease-in-out infinite; }
+  @keyframes slide { from { transform: translateX(-110%); } to { transform: translateX(320%); } }
+  .err { display: none; margin-top: 14px; padding: 11px 14px; border-radius: 11px; background: var(--red-soft); color: var(--red); font-size: 13px; white-space: pre-wrap; word-break: break-all; border: 1px solid color-mix(in srgb, var(--red) 24%, transparent); }
+  .err.show { display: block; animation: fadeUp 0.25s var(--ease); }
+
+  /* result */
+  .result { display: none; margin-top: 16px; padding: 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--green) 30%, var(--line)); background: linear-gradient(180deg, color-mix(in srgb, var(--green) 7%, var(--panel-solid)), var(--panel-solid)); box-shadow: 0 14px 34px -22px color-mix(in srgb, var(--green) 65%, transparent); }
+  .result.ok { display: block; animation: fadeUp 0.32s var(--ease); }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .ok-title { display: flex; align-items: center; gap: 8px; color: var(--green); font-weight: 700; font-size: 14px; margin-bottom: 10px; }
+  .ok-check { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--green); color: #fff; box-shadow: 0 0 0 5px color-mix(in srgb, var(--green) 16%, transparent); }
+  .ok-check svg { width: 13px; height: 13px; }
+  .url-row { display: flex; gap: 8px; }
+  .url-row input { flex: 1; font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace; font-size: 12px; color: var(--text-2); }
+  .meta { margin-top: 9px; color: var(--muted); font-size: 12.5px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 9px 13px; border-radius: 10px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--panel-solid); color: var(--text-2); font-weight: 600; font-size: 12.5px;
+    transition: border-color 0.2s var(--ease), color 0.2s var(--ease), box-shadow 0.25s var(--ease), transform 0.15s var(--ease), background 0.2s var(--ease);
+  }
+  .btn:hover { color: var(--primary-2); border-color: color-mix(in srgb, var(--primary) 45%, var(--line)); box-shadow: 0 8px 18px -10px rgba(31, 99, 240, 0.5), 0 0 0 3px color-mix(in srgb, var(--primary) 10%, transparent); transform: translateY(-1px); }
+  .btn:active { transform: translateY(0); }
+  .btn.primary { color: #fff; border-color: transparent; background: linear-gradient(135deg, #3f87ff, var(--primary)); box-shadow: 0 8px 18px -8px rgba(31, 99, 240, 0.65); }
+  .btn.primary:hover { color: #fff; filter: brightness(1.05); }
+  .btn svg { width: 14px; height: 14px; }
+  pre.preview {
+    max-height: 210px; overflow: auto; margin: 12px 0 0; padding: 12px 14px; border-radius: 12px;
+    background: #0b1730; color: #cfe0ff; border: 1px solid rgba(90, 149, 255, 0.22);
+    font: 11.5px/1.6 "Cascadia Code", "JetBrains Mono", Consolas, monospace; white-space: pre;
+    box-shadow: inset 0 12px 24px -20px rgba(0, 0, 0, 0.9);
+  }
+  pre.preview::-webkit-scrollbar { width: 8px; height: 8px; }
+  pre.preview::-webkit-scrollbar-thumb { background: rgba(120, 160, 255, 0.35); border-radius: 99px; }
+
+  /* feature cards */
+  .feats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 20px; }
+  .feat {
+    padding: 15px 16px; border-radius: 15px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow-soft);
+    backdrop-filter: blur(12px); transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease), border-color 0.25s var(--ease);
+  }
+  .feat:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--primary) 42%, var(--line)); box-shadow: 0 16px 34px -18px rgba(31, 99, 240, 0.55), 0 0 0 3px color-mix(in srgb, var(--primary) 8%, transparent); }
+  .feat-ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; margin-bottom: 9px; color: var(--primary); background: var(--primary-soft); }
+  .feat:nth-child(2) .feat-ic { color: var(--violet); background: var(--violet-soft); }
+  .feat:nth-child(3) .feat-ic { color: var(--green); background: var(--green-soft); }
+  .feat-ic svg { width: 17px; height: 17px; }
+  .feat b { display: block; font-size: 13px; margin-bottom: 3px; color: var(--text); }
+  .feat span { font-size: 12px; color: var(--muted); line-height: 1.55; display: block; }
+  .foot { margin-top: 22px; text-align: center; color: var(--faint); font-size: 12px; }
+  .foot b { color: var(--muted); font-weight: 600; }
+
+  @media (max-width: 620px) {
+    .wrap { padding: 20px 14px 44px; }
+    .hero-row { flex-direction: column; align-items: flex-start; gap: 10px; }
+    .row { flex-direction: column; gap: 0; }
+    .feats { grid-template-columns: 1fr; }
+    .url-row { flex-direction: column; }
+    .tabs { gap: 4px; }
+    .tab { min-width: 0; flex: 1 1 28%; padding: 8px 4px; font-size: 12px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>订阅链接转换</h1>
-  <div class="sub">一键转换你的订阅链接，适配所有主流客户端</div>
+<div class="bg" aria-hidden="true"><i class="orb orb-a"></i><i class="orb orb-b"></i><i class="orb orb-c"></i><div class="grid"></div></div>
 
-  <div class="tabs" id="tabs"></div>
+<main class="wrap">
+  <header>
+    <div class="brand">
+      <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12h4.2L9.2 5l4 14 2.6-5h5.7"/></svg></span>
+      <div><div class="brand-name">NodePulse</div><div class="brand-tag">节点测速 · 桌面版</div></div>
+    </div>
+    <div class="hero-row">
+      <div>
+        <h1>订阅链接转换</h1>
+        <p class="sub">粘贴订阅链接，一键转换为 Clash / sing-box 等客户端配置，规则模板来自 ACL4SSR。</p>
+      </div>
+      <span class="live"><i></i>局域网转换服务运行中</span>
+    </div>
+  </header>
 
-  <div class="card">
+  <section class="panel">
+    <div class="tabs" id="tabs" role="tablist"></div>
+
     <label for="src">订阅链接</label>
     <textarea id="src" placeholder="https://example.com/subscribe?token=xxx&#10;可粘贴多行，一行一个"></textarea>
 
@@ -72,7 +303,7 @@
 
     <div class="row">
       <div>
-        <label for="config">远程配置（可选）</label>
+        <label for="config">远程配置<span class="opt">（可选）</span></label>
         <select id="config">
           <option value="default">默认规则（ACL4SSR 在线版）</option>
           <option value="list">仅节点列表（不套规则）</option>
@@ -82,40 +313,52 @@
         </select>
       </div>
       <div>
-        <label for="prefix">节点前缀（可选）</label>
+        <label for="prefix">节点前缀<span class="opt">（可选）</span></label>
         <input id="prefix" type="text" placeholder="例如：HK- 或 我的节点" spellcheck="false">
       </div>
     </div>
 
-    <label for="token">访问令牌（NodePulse 设置 → 分享与工具 → 局域网转换订阅 里可复制）</label>
-    <input id="token" type="text" placeholder="访问令牌" spellcheck="false" autocomplete="off">
+    <label for="token">访问令牌</label>
+    <input id="token" type="text" placeholder="在 NodePulse「局域网转换订阅」弹窗里可复制" spellcheck="false" autocomplete="off">
 
-    <button class="btn" id="go">🔄 开始转换</button>
+    <button class="go" id="go"><span class="spin"></span><span id="goLabel">开始转换</span></button>
 
-    <div class="loading" id="loading">⏳ 正在转换…（首次需要拉取订阅与规则，约 10–20 秒）</div>
+    <div class="loading" id="loading"><span>正在转换，首次需要拉取订阅与规则，约 10–20 秒</span><span class="bar"><i></i></span></div>
     <div class="err" id="err"></div>
 
     <div class="result" id="result">
-      <div class="ok-title">✅ 转换成功！订阅地址：</div>
+      <div class="ok-title"><span class="ok-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.2 4.2L19 6.8"/></svg></span>转换成功！订阅地址：</div>
       <div class="url-row">
         <input id="outUrl" type="text" readonly>
-        <button class="btn small" id="copyUrl">📋 复制链接</button>
+        <button class="btn primary" id="copyUrl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>复制链接</button>
       </div>
       <div class="meta" id="meta"></div>
       <div class="actions">
-        <button class="btn small ghost" id="copyCfg">复制配置内容</button>
-        <button class="btn small ghost" id="dlCfg">下载配置文件</button>
-        <button class="btn small ghost" id="openRaw">在新标签打开转换地址</button>
+        <button class="btn" id="copyCfg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>复制配置内容</button>
+        <button class="btn" id="dlCfg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg>下载配置文件</button>
+        <button class="btn" id="openRaw"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="m20 4-9 9"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>在新标签打开转换地址</button>
       </div>
       <pre class="preview" id="preview"></pre>
     </div>
-  </div>
+  </section>
 
-  <h2>📖 什么是订阅转换？</h2>
-  <p>不同的代理客户端使用的配置文件格式不同。机场提供的订阅链接通常是通用格式（V2Ray / Base64 URI 等），而 Clash / sing-box 客户端需要各自格式的配置。</p>
-  <p>本页面由 NodePulse 提供：转换由内置 <code>subconverter-ng</code> 完成，订阅由 NodePulse 拉取（自动走系统代理 / 本地内核 / GitHub Pages 镜像），规则模板来自 ACL4SSR。</p>
-  <p class="note">转换得到的「订阅地址」可以直接填入 Clash / sing-box 等客户端；也可以复制配置内容或下载为文件。本页面仅在局域网内可访问。</p>
-</div>
+  <section class="feats">
+    <div class="feat">
+      <div class="feat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg></div>
+      <b>多格式一键转换</b><span>Clash、sing-box、V2Ray、Shadowrocket、Surge、Quantumult X、Surfboard 任选。</span>
+    </div>
+    <div class="feat">
+      <div class="feat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg></div>
+      <b>NodePulse 负责拉取</b><span>自动走系统代理、本地内核与 GitHub Pages 镜像，不需要浏览器能直连订阅地址。</span>
+    </div>
+    <div class="feat">
+      <div class="feat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg></div>
+      <b>ACL4SSR 规则模板</b><span>默认规则 / 精简 / 完整 / 去广告可选，还支持节点前缀批量重命名。</span>
+    </div>
+  </section>
+
+  <div class="foot">由 <b>NodePulse</b> 提供 · 内置 subconverter-ng · 仅局域网内可访问</div>
+</main>
 
 <script>
 (function () {
@@ -130,7 +373,7 @@
   $("token").value = token;
 
   function renderTabs() {
-    $("tabs").innerHTML = TARGETS.map(([v, label]) => `<button type="button" class="tab ${v === target ? "active" : ""}" data-t="${v}">${label}</button>`).join("");
+    $("tabs").innerHTML = TARGETS.map(([v, label]) => `<button type="button" role="tab" aria-selected="${v === target}" class="tab ${v === target ? "active" : ""}" data-t="${v}">${label}</button>`).join("");
     $("target").innerHTML = TARGETS.map(([v, _, label]) => `<option value="${v}" ${v === target ? "selected" : ""}>${label}</option>`).join("");
   }
   $("tabs").addEventListener("click", (e) => {
@@ -140,10 +383,6 @@
   $("target").addEventListener("change", () => { target = $("target").value; renderTabs(); });
   renderTabs();
 
-  function copyText(text) {
-    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
-    return Promise.resolve(fallbackCopy(text));
-  }
   function fallbackCopy(text) {
     const ta = document.createElement("textarea");
     ta.value = text; ta.style.position = "fixed"; ta.style.left = "-9999px";
@@ -151,8 +390,11 @@
     try { document.execCommand("copy"); } catch (_) {}
     ta.remove();
   }
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+    return Promise.resolve(fallbackCopy(text));
+  }
   function showMsg(btn, msg) { const old = btn.textContent; btn.textContent = msg; setTimeout(() => { btn.textContent = old; }, 1500); }
-
   function countNodes(text) {
     if (target === "clash") {
       const m = text.match(/(?:^|\n)proxies:\n([\s\S]*?)(?:\n[a-z][a-z0-9-]*:|$)/);
@@ -179,7 +421,7 @@
     if (cfg === "list") url += "&list=true"; else url += `&config=${encodeURIComponent(cfg)}`;
     if (pfx) url += `&prefix=${encodeURIComponent(pfx)}`;
     const absUrl = location.origin + url;
-    btn.disabled = true; btn.textContent = "⏳ 转换中…"; loading.classList.add("show");
+    btn.disabled = true; btn.classList.add("busy"); $("goLabel").textContent = "转换中…"; loading.classList.add("show");
     try {
       const resp = await fetch(url, { cache: "no-store" });
       const text = await resp.text();
@@ -196,11 +438,12 @@
       $("meta").textContent = `${tLabel} · ${cfgLabel}${nodes ? ` · ${nodes.toLocaleString()} 个节点` : ""} · ${bytesLabel(size)}${pfx ? ` · 前缀 ${pfx}` : ""}`;
       $("preview").textContent = text.slice(0, 900) + (text.length > 900 ? "\n…" : "");
       res.classList.add("ok");
+      res.scrollIntoView({ block: "nearest", behavior: "smooth" });
     } catch (e) {
       err.textContent = "转换失败：" + (e && e.message ? e.message : e);
       err.classList.add("show");
     } finally {
-      btn.disabled = false; btn.textContent = "🔄 开始转换"; loading.classList.remove("show");
+      btn.disabled = false; btn.classList.remove("busy"); $("goLabel").textContent = "开始转换"; loading.classList.remove("show");
     }
   });
 

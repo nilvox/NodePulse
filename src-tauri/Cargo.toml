@@ -1,6 +1,6 @@
 [package]
 name = "nodepulse"
-version = "0.7.12"
+version = "0.7.13"
 description = "NodePulse desktop rewrite using Tauri and Rust"
 authors = ["NodePulse"]
 edition = "2021"

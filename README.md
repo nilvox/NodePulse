@@ -2,9 +2,9 @@
 
 > 轻量、现代的 Windows 桌面代理节点管理工具：订阅导入与测速、多协议内核推送、局域网订阅分享、双引擎订阅转换。基于 Tauri 2 + Rust 构建，界面为原生前端。
 
-当前版本：**v0.7.12**　平台：Windows 10/11 x64（WebView2）
+当前版本：**v0.7.13**　平台：Windows 10/11 x64（WebView2）
 
-[![Release](https://img.shields.io/badge/release-v0.7.12-blue)](https://github.com/nilvox/NodePulse/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.7.13-blue)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Built with Tauri](https://img.shields.io/badge/Tauri-2-24C8DB)](https://tauri.app/)
 
@@ -27,8 +27,8 @@
 
 | 包 | 说明 |
 | --- | --- |
-| `NodePulse_0.7.12_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
-| `NodePulse-0.7.12-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
+| `NodePulse_0.7.13_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
+| `NodePulse-0.7.13-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
 
 > 便携包已包含运行所需的协议内核、转换引擎、文档与自检清单，不包含任何用户数据、订阅或节点。
 
@@ -184,7 +184,7 @@ npm run build
 构建产物位于：
 
 - `src-tauri/target/release/nodepulse.exe`
-- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.12_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.13_x64-setup.exe`
 
 > 仓库中不包含体积较大的第三方内核二进制，构建前请从 Release 便携包中提取 `resources/` 目录，或从各上游项目获取对应版本。模块版本以 `src-tauri/src/modules.rs` 为准。
 
@@ -198,6 +198,18 @@ npm run build
 - **README 截图脱敏**：所有预览截图均使用合成演示数据生成（文档保留 IP `203.0.113.x`、`demo.example.com`、随机演示令牌），不来自任何真实用户环境。
 
 ---
+
+## v0.7.13 更新
+
+- **浏览器订阅转换页全新 UI（与 NodePulse 桌面端同视觉语言）**：
+  - 浅色/深色自适应（跟随系统），#eef4fd 冷调背景 + 蓝/紫/青氛围光晕与动态漂浮光斑、点阵网格；
+  - NodePulse 品牌标识（渐变脉冲 logo）+ 标题渐变字 + 「局域网转换服务运行中」呼吸状态点；
+  - 玻璃拟态主卡片：渐变描边光（hover 点亮）、柔和蓝色投影、悬停抬升；
+  - 格式标签分段控件：hover 发光描边 + 抬升，选中态蓝紫渐变胶囊 + 内高光；
+  - 输入框 / 下拉 / 文本域：hover 提亮、focus 蓝色光晕环；
+  - 「开始转换」主按钮：渐变 + 投影光晕 + hover 上浮 + 流光扫过 + 按下回弹；搬运中带旋转 spinner 与流光进度条；
+  - 结果区：绿色成功徽章光晕、玻璃卡片、大写意地址栏；按钮（复制链接/复制配置/下载/新标签打开）hover 发光；
+  - 底部三张玻璃功能卡（hover 浮起发光）与品牌页脚；全部动效在 `prefers-reduced-motion` 下自动关闭；移动端自适应。
 
 ## v0.7.12 更新
 
