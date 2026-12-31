@@ -2,9 +2,9 @@
 
 > 轻量、现代的 Windows 桌面代理节点管理工具：订阅导入与测速、多协议内核推送、局域网订阅分享、双引擎订阅转换。基于 Tauri 2 + Rust 构建，界面为原生前端。
 
-当前版本：**v0.7.8**　平台：Windows 10/11 x64（WebView2）
+当前版本：**v0.7.9**　平台：Windows 10/11 x64（WebView2）
 
-[![Release](https://img.shields.io/badge/release-v0.7.8-blue)](https://github.com/nilvox/NodePulse/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.7.9-blue)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Built with Tauri](https://img.shields.io/badge/Tauri-2-24C8DB)](https://tauri.app/)
 
@@ -27,8 +27,8 @@
 
 | 包 | 说明 |
 | --- | --- |
-| `NodePulse_0.7.8_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
-| `NodePulse-0.7.8-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
+| `NodePulse_0.7.9_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
+| `NodePulse-0.7.9-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
 
 > 便携包已包含运行所需的协议内核、转换引擎、文档与自检清单，不包含任何用户数据、订阅或节点。
 
@@ -184,7 +184,7 @@ npm run build
 构建产物位于：
 
 - `src-tauri/target/release/nodepulse.exe`
-- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.8_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.9_x64-setup.exe`
 
 > 仓库中不包含体积较大的第三方内核二进制，构建前请从 Release 便携包中提取 `resources/` 目录，或从各上游项目获取对应版本。模块版本以 `src-tauri/src/modules.rs` 为准。
 
@@ -198,6 +198,15 @@ npm run build
 - **README 截图脱敏**：所有预览截图均使用合成演示数据生成（文档保留 IP `203.0.113.x`、`demo.example.com`、随机演示令牌），不来自任何真实用户环境。
 
 ---
+
+## v0.7.9 更新
+
+- **局域网转换订阅更好找、更好用**：
+  - 设置页「分享与工具」新增 **局域网转换订阅** 入口（首页「快捷操作」也有入口），点开即可开启服务、查看转换网关与访问令牌；
+  - 弹窗内置转换地址生成器：粘贴订阅链接、选择 Clash / sing-box / V2Ray / Surge / Loon，一键生成带令牌的转换地址并复制或在浏览器打开。
+- **转换接口不再受订阅拉取网络限制**：转换网关（端口 = 转换端口 + 3，默认 25503）的 `/sub` 在转发给 subconverter-ng 之前，先用 NodePulse 自己的拉取器（系统代理 → 本地内核端口 → GitHub Pages jsDelivr 镜像 → 直连，5 分钟内容缓存）抓取 `url=` 订阅内容，再以本机回环临时地址交给转换内核（subconverter-ng 配置启用 `fetch.allow_private_ips`）。此前 subconverter-ng 直接拉取 `https://nilvox.github.io/...` 会 504 超时，现在同一地址 200 返回 Clash 配置（~9250 个节点，约 2.7 MB）。
+- 网关改为每连接独立线程处理，转换期间不阻塞 `/healthz` 与其他请求；支持 `OPTIONS` 预检与 `Access-Control-Allow-Origin: *`。
+- 说明：浏览器 / 客户端应使用转换网关地址 `http://<本机IP>:25503/sub?target=clash&list=true&url=<URL编码订阅>&token=<令牌>`；25500 是 subconverter-ng 面板端口，25502 是 Extended 规则面板端口。
 
 ## v0.7.8 更新
 

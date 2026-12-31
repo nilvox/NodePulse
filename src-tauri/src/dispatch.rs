@@ -107,14 +107,14 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
         "set_convert_lan_enabled" => {
             let on = truthy(a.get("value").unwrap_or(&Value::Bool(false)));
             if on {
-                let (dir, port, token) = {
+                let (dir, port, token, sub_proxy, kport) = {
                     let mut core = state.lock().unwrap();
                     let port = vnum(core.settings(), "convertLanPort", 25500.0) as u16;
                     let mut token = vstr(core.settings(), "convertToken");
                     if token.is_empty() { token = uuid::Uuid::new_v4().simple().to_string().chars().take(20).collect(); core.settings_mut()["convertToken"] = json!(token); core.save(); }
-                    (core.data_dir.clone(), port, token)
+                    (core.data_dir.clone(), port, token, vstr(core.settings(), "subProxy"), vnum(core.settings(), "kernelPort", 7890.0) as u16)
                 };
-                if let Err(e) = crate::converter::start(&dir, port, &token) {
+                if let Err(e) = crate::converter::start(&dir, port, &token, &sub_proxy, kport) {
                     let mut core = state.lock().unwrap(); core.settings_mut()["convertLanEnabled"] = json!(false); core.save(); core.notify(&format!("转换模块启动失败：{e}"), "error"); return Err(e);
                 }
                 let _ = crate::converter::start_extended(&dir);
@@ -128,9 +128,9 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
         }
         "set_convert_lan_port" => {
             let port = clamp(vnum(a, "value", 25500.0), 1024.0, 65535.0) as u16;
-            let (dir, token, was, old) = { let core = state.lock().unwrap(); (core.data_dir.clone(), vstr(core.settings(), "convertToken"), crate::converter::is_running(), vnum(core.settings(), "convertLanPort", 25500.0) as u16) };
+            let (dir, token, was, old, sub_proxy, kport) = { let core = state.lock().unwrap(); (core.data_dir.clone(), vstr(core.settings(), "convertToken"), crate::converter::is_running(), vnum(core.settings(), "convertLanPort", 25500.0) as u16, vstr(core.settings(), "subProxy"), vnum(core.settings(), "kernelPort", 7890.0) as u16) };
             if was {
-                if let Err(e) = crate::converter::start(&dir, port, &token) { if old != port { let _ = crate::converter::start(&dir, old, &token); } return Err(format!("转换模块端口不可用：{e}")); }
+                if let Err(e) = crate::converter::start(&dir, port, &token, &sub_proxy, kport) { if old != port { let _ = crate::converter::start(&dir, old, &token, &sub_proxy, kport); } return Err(format!("转换模块端口不可用：{e}")); }
             }
             let mut core = state.lock().unwrap(); core.settings_mut()["convertLanPort"] = json!(port); core.save(); let info = crate::converter::lan_info(core.settings(), &core.data_dir); core.emit_change(); return Ok(info);
         }

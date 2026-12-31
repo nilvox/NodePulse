@@ -80,13 +80,13 @@ pub fn lan_info(settings: &Value, _data_dir: &Path) -> Value {
     json!({"enabled": running, "port": port, "token": token, "hosts": hosts,
         "extended": {"running": ext_on, "port": 25502, "panel": if ext_on { "http://127.0.0.1:25502/" } else { "" }}})
 }
-pub fn start(data_dir: &Path, port: u16, token: &str) -> Result<(), String> {
+pub fn start(data_dir: &Path, port: u16, token: &str, sub_proxy: &str, kernel_port: u16) -> Result<(), String> {
     stop();
     let exe = modules::active_exe(data_dir, "converter").ok_or_else(|| "缺少 subconverter-ng 转换模块，请在模块管理中更新/安装".to_string())?;
     let rt = data_dir.join("modules").join("converter").join("runtime");
     fs::create_dir_all(&rt).map_err(|e| format!("创建转换模块运行目录失败：{e}"))?;
     let cfg = rt.join("config.yaml");
-    fs::write(&cfg, format!("listen: \"0.0.0.0:{}\"\napi_access_token: \"{}\"\nratelimit:\n  enabled: true\n  requests_per_minute: 60\n  burst: 10\n", port, token)).map_err(|e| e.to_string())?;
+    fs::write(&cfg, format!("listen: \"0.0.0.0:{}\"\napi_access_token: \"{}\"\nfetch:\n  allow_private_ips: true\nratelimit:\n  enabled: true\n  requests_per_minute: 120\n  burst: 30\n", port, token)).map_err(|e| e.to_string())?;
     let mut cmd = Command::new(&exe);
     cmd.arg("serve").arg("--config").arg(&cfg).arg("--listen").arg(format!("0.0.0.0:{}", port))
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -96,7 +96,7 @@ pub fn start(data_dir: &Path, port: u16, token: &str) -> Result<(), String> {
     while started.elapsed() < Duration::from_secs(5) {
         if TcpStream::connect_timeout(&format!("127.0.0.1:{}", port).parse().unwrap(), Duration::from_millis(150)).is_ok() {
             *child_mutex().lock().unwrap() = Some(child); *port_mutex().lock().unwrap() = port;
-            let _ = crate::gateway::start(port, port, token);
+            let _ = crate::gateway::start(port, port, token, sub_proxy, kernel_port);
             return Ok(());
         }
         if let Ok(Some(_)) = child.try_wait() { break; }
