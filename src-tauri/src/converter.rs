@@ -73,6 +73,7 @@ pub fn lan_info(settings: &Value, _data_dir: &Path) -> Value {
     let panel = if running { format!("http://{}:{}/", ip, port) } else { String::new() };
     let hosts = if running && !base.is_empty() {
         vec![json!({"host": ip, "baseUrl": base, "panel": panel,
+            "web": format!("{}/?token={}", base, token),
             "subBase": format!("{}/sub?target=clash&list=true&url=", base), "token": token,
             "example": format!("{}/sub?target=clash&list=true&url=<订阅地址URL编码>&token={}", base, token)})]
     } else { vec![] };

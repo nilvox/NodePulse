@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>订阅链接转换 · NodePulse</title>
+<style>
+  :root { --bg:#0e1626; --panel:#141d30; --line:#26324a; --text:#e8edf7; --muted:#8b98b3; --blue:#3b82f6; --green:#22c55e; --red:#ef4444; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font: 14px/1.6 "Microsoft YaHei","PingFang SC",system-ui,sans-serif; }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 28px 16px 48px; }
+  h1 { text-align:center; font-size: 26px; margin: 8px 0 4px; letter-spacing: 1px; }
+  .sub { text-align:center; color:var(--muted); margin-bottom: 22px; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin-bottom: 14px; }
+  .tab { padding: 8px 14px; border-radius: 8px; border:1px solid var(--line); background: transparent; color: var(--muted); cursor:pointer; font-size: 13px; }
+  .tab.active { background: var(--blue); border-color: var(--blue); color:#fff; font-weight:600; }
+  .card { background: var(--panel); border:1px solid var(--line); border-radius: 14px; padding: 18px; }
+  label { display:block; color: var(--muted); font-size: 12.5px; margin: 12px 0 5px; }
+  input[type=text], textarea, select { width:100%; background:#0f1729; color:var(--text); border:1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 14px; font-family: inherit; outline:none; }
+  input[type=text]:focus, textarea:focus, select:focus { border-color: var(--blue); }
+  textarea { resize: vertical; min-height: 66px; }
+  .row { display:flex; gap: 12px; }
+  .row > div { flex:1; min-width: 0; }
+  .btn { display:block; width:100%; margin-top: 18px; padding: 13px; border:0; border-radius: 10px; background: linear-gradient(90deg,#2f8cff,#3b6fff); color:#fff; font-size: 16px; font-weight: 700; cursor:pointer; }
+  .btn:disabled { opacity:.6; cursor: default; }
+  .btn.small { width:auto; margin:0; padding: 8px 14px; font-size: 13px; display:inline-block; }
+  .btn.ghost { background:#1c2942; border:1px solid var(--line); }
+  .result { margin-top: 16px; display:none; }
+  .result.ok { display:block; }
+  .ok-title { color: var(--green); font-weight: 700; margin-bottom: 8px; }
+  .url-row { display:flex; gap: 8px; align-items:stretch; }
+  .url-row input { flex:1; font-size: 12px; font-family: ui-monospace,Consolas,monospace; }
+  .meta { color: var(--muted); font-size: 12.5px; margin-top: 8px; }
+  .actions { display:flex; gap: 8px; flex-wrap:wrap; margin-top: 10px; }
+  .err { margin-top: 12px; color: var(--red); white-space: pre-wrap; word-break: break-all; display:none; }
+  .err.show { display:block; }
+  .loading { margin-top: 12px; color: var(--muted); display:none; }
+  .loading.show { display:block; }
+  pre.preview { max-height: 200px; overflow:auto; margin-top: 12px; padding: 10px 12px; border-radius: 8px; background:#0b1220; border:1px solid var(--line); font-size: 11.5px; line-height:1.5; white-space:pre; }
+  .note { color: var(--muted); font-size: 12.5px; margin-top: 14px; }
+  .note code { color:#9cc2ff; }
+  h2 { font-size: 15px; margin: 28px 0 6px; color:#b9c8e6; }
+  p { margin: 6px 0; color:#aab7d0; }
+  @media (max-width: 560px) { .row { flex-direction: column; gap:0; } .url-row { flex-direction: column; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>订阅链接转换</h1>
+  <div class="sub">一键转换你的订阅链接，适配所有主流客户端</div>
+
+  <div class="tabs" id="tabs"></div>
+
+  <div class="card">
+    <label for="src">订阅链接</label>
+    <textarea id="src" placeholder="https://example.com/subscribe?token=xxx&#10;可粘贴多行，一行一个"></textarea>
+
+    <div class="row">
+      <div>
+        <label for="srcFmt">来源格式</label>
+        <select id="srcFmt">
+          <option value="">自动检测</option>
+          <option>Clash</option><option>V2Ray</option><option>Sing-box</option>
+          <option>Shadowsocks</option><option>ShadowsocksR</option><option>Trojan</option>
+        </select>
+      </div>
+      <div>
+        <label for="target">目标格式</label>
+        <select id="target"></select>
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label for="config">远程配置（可选）</label>
+        <select id="config">
+          <option value="default">默认规则（ACL4SSR 在线版）</option>
+          <option value="list">仅节点列表（不套规则）</option>
+          <option value="mini">ACL4SSR 精简</option>
+          <option value="full">ACL4SSR 完整</option>
+          <option value="ad">ACL4SSR 去广告</option>
+        </select>
+      </div>
+      <div>
+        <label for="prefix">节点前缀（可选）</label>
+        <input id="prefix" type="text" placeholder="例如：HK- 或 我的节点" spellcheck="false">
+      </div>
+    </div>
+
+    <label for="token">访问令牌（NodePulse 设置 → 分享与工具 → 局域网转换订阅 里可复制）</label>
+    <input id="token" type="text" placeholder="访问令牌" spellcheck="false" autocomplete="off">
+
+    <button class="btn" id="go">🔄 开始转换</button>
+
+    <div class="loading" id="loading">⏳ 正在转换…（首次需要拉取订阅与规则，约 10–20 秒）</div>
+    <div class="err" id="err"></div>
+
+    <div class="result" id="result">
+      <div class="ok-title">✅ 转换成功！订阅地址：</div>
+      <div class="url-row">
+        <input id="outUrl" type="text" readonly>
+        <button class="btn small" id="copyUrl">📋 复制链接</button>
+      </div>
+      <div class="meta" id="meta"></div>
+      <div class="actions">
+        <button class="btn small ghost" id="copyCfg">复制配置内容</button>
+        <button class="btn small ghost" id="dlCfg">下载配置文件</button>
+        <button class="btn small ghost" id="openRaw">在新标签打开转换地址</button>
+      </div>
+      <pre class="preview" id="preview"></pre>
+    </div>
+  </div>
+
+  <h2>📖 什么是订阅转换？</h2>
+  <p>不同的代理客户端使用的配置文件格式不同。机场提供的订阅链接通常是通用格式（V2Ray / Base64 URI 等），而 Clash / sing-box 客户端需要各自格式的配置。</p>
+  <p>本页面由 NodePulse 提供：转换由内置 <code>subconverter-ng</code> 完成，订阅由 NodePulse 拉取（自动走系统代理 / 本地内核 / GitHub Pages 镜像），规则模板来自 ACL4SSR。</p>
+  <p class="note">转换得到的「订阅地址」可以直接填入 Clash / sing-box 等客户端；也可以复制配置内容或下载为文件。本页面仅在局域网内可访问。</p>
+</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const TARGETS = [["clash", "Clash", "Clash 配置"], ["singbox", "Sing-box", "Sing-box 配置"], ["v2ray", "V2Ray", "V2Ray"], ["shadowrocket", "Shadowrocket", "Shadowrocket"], ["surge", "Surge", "Surge"], ["quanx", "Quantumult X", "Quantumult X"], ["surfboard", "Surfboard", "Surfboard"]];
+  const EXT = { clash: "yaml", singbox: "json", v2ray: "txt", shadowrocket: "conf", surge: "conf", quanx: "conf", surfboard: "conf" };
+  let target = "clash";
+  let lastResult = null;
+  const params = new URLSearchParams(location.search);
+  let token = params.get("token") || "";
+  try { if (!token) token = localStorage.getItem("np_convert_token") || ""; } catch (_) {}
+  $("token").value = token;
+
+  function renderTabs() {
+    $("tabs").innerHTML = TARGETS.map(([v, label]) => `<button type="button" class="tab ${v === target ? "active" : ""}" data-t="${v}">${label}</button>`).join("");
+    $("target").innerHTML = TARGETS.map(([v, _, label]) => `<option value="${v}" ${v === target ? "selected" : ""}>${label}</option>`).join("");
+  }
+  $("tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-t]"); if (!b) return;
+    target = b.dataset.t; renderTabs();
+  });
+  $("target").addEventListener("change", () => { target = $("target").value; renderTabs(); });
+  renderTabs();
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+    return Promise.resolve(fallbackCopy(text));
+  }
+  function fallbackCopy(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.left = "-9999px";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (_) {}
+    ta.remove();
+  }
+  function showMsg(btn, msg) { const old = btn.textContent; btn.textContent = msg; setTimeout(() => { btn.textContent = old; }, 1500); }
+
+  function countNodes(text) {
+    if (target === "clash") {
+      const m = text.match(/(?:^|\n)proxies:\n([\s\S]*?)(?:\n[a-z][a-z0-9-]*:|$)/);
+      return m ? (m[1].match(/^\s+- name:/gm) || []).length : (text.match(/^\s+- name:/gm) || []).length;
+    }
+    if (target === "singbox") { try { const j = JSON.parse(text); return (j.outbounds || []).filter((o) => !["selector", "urltest", "direct", "block", "dns"].includes(o.type)).length; } catch (_) { return 0; } }
+    return (text.match(/^(vless|vmess|trojan|ss|ssr|hysteria|hysteria2|tuic|anytls):\/\//gm) || []).length || 0;
+  }
+  function bytesLabel(n) { return n > 1048576 ? (n / 1048576).toFixed(2) + " MB" : (n / 1024).toFixed(1) + " KB"; }
+
+  $("go").addEventListener("click", async () => {
+    const btn = $("go"); const err = $("err"); const res = $("result"); const loading = $("loading");
+    err.classList.remove("show"); res.classList.remove("ok"); loading.classList.remove("show");
+    const src = $("src").value.trim();
+    const lines = src.split(/\n+/).map((x) => x.trim()).filter(Boolean);
+    const bad = lines.find((u) => !/^https?:\/\//i.test(u));
+    if (!lines.length || bad) { err.textContent = lines.length ? "这行不是 http(s) 订阅链接：" + bad : "请先填写订阅链接（以 http:// 或 https:// 开头）"; err.classList.add("show"); return; }
+    token = $("token").value.trim();
+    if (!token) { err.textContent = "请填写访问令牌（在 NodePulse 的「局域网转换订阅」弹窗里可以复制）"; err.classList.add("show"); return; }
+    try { localStorage.setItem("np_convert_token", token); } catch (_) {}
+    const cfg = $("config").value || "default";
+    const pfx = $("prefix").value.trim();
+    let url = `/sub?target=${encodeURIComponent(target)}&url=${encodeURIComponent(lines.join("|"))}&token=${encodeURIComponent(token)}`;
+    if (cfg === "list") url += "&list=true"; else url += `&config=${encodeURIComponent(cfg)}`;
+    if (pfx) url += `&prefix=${encodeURIComponent(pfx)}`;
+    const absUrl = location.origin + url;
+    btn.disabled = true; btn.textContent = "⏳ 转换中…"; loading.classList.add("show");
+    try {
+      const resp = await fetch(url, { cache: "no-store" });
+      const text = await resp.text();
+      if (!resp.ok) {
+        const msg = (text.split("\n").slice(0, 5).join(" ").slice(0, 400) || ("HTTP " + resp.status)).replace(/^#\s*/, "");
+        throw new Error(msg);
+      }
+      const nodes = countNodes(text);
+      const size = new Blob([text]).size;
+      lastResult = { text, url: absUrl, target, nodes, size };
+      $("outUrl").value = absUrl;
+      const cfgLabel = { "default": "默认规则（ACL4SSR 在线版）", "list": "仅节点列表", "mini": "ACL4SSR 精简", "full": "ACL4SSR 完整", "ad": "ACL4SSR 去广告" }[cfg] || cfg;
+      const tLabel = (TARGETS.find((x) => x[0] === target) || ["", target])[1];
+      $("meta").textContent = `${tLabel} · ${cfgLabel}${nodes ? ` · ${nodes.toLocaleString()} 个节点` : ""} · ${bytesLabel(size)}${pfx ? ` · 前缀 ${pfx}` : ""}`;
+      $("preview").textContent = text.slice(0, 900) + (text.length > 900 ? "\n…" : "");
+      res.classList.add("ok");
+    } catch (e) {
+      err.textContent = "转换失败：" + (e && e.message ? e.message : e);
+      err.classList.add("show");
+    } finally {
+      btn.disabled = false; btn.textContent = "🔄 开始转换"; loading.classList.remove("show");
+    }
+  });
+
+  $("copyUrl").addEventListener("click", () => { if (!lastResult) return; copyText(lastResult.url); showMsg($("copyUrl"), "已复制！"); });
+  $("copyCfg").addEventListener("click", () => { if (!lastResult) return; copyText(lastResult.text); showMsg($("copyCfg"), "已复制内容"); });
+  $("dlCfg").addEventListener("click", () => {
+    if (!lastResult) return;
+    const blob = new Blob([lastResult.text], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `nodepulse-${lastResult.target}.${EXT[lastResult.target] || "txt"}`;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  });
+  $("openRaw").addEventListener("click", () => { if (lastResult) window.open(lastResult.url, "_blank"); });
+})();
+</script>
+</body>
+</html>

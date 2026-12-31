@@ -95,7 +95,8 @@ fn main() {
             if std::env::var("NODEPULSE_TEST_DATA").is_ok() {
                 // Test/diagnostic commands are exposed through the same np_command dispatcher.
             }
-            app.manage(AppState(state));
+            app.manage(AppState(state.clone()));
+            { let st = state.clone(); std::thread::spawn(move || { crate::dispatch::autostart(&st); }); }
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title(format!("NodePulse 节点测速 {}", core::APP_VERSION)).inner_size(1440.0, 900.0).min_inner_size(1020.0, 680.0).resizable(true);
             if let Ok(port) = std::env::var("NODEPULSE_CDP_PORT") {

@@ -42,6 +42,31 @@ fn set_setting_num(core: &mut Core, key: &str, value: f64, lo: f64, hi: f64, def
     core.save(); core.emit_change();
 }
 
+/// 启动时自动恢复上次已开启的转换服务与局域网分享（设置里已为开启状态时）。
+pub fn autostart(state: &Arc<Mutex<Core>>) {
+    let (conv_on, dir, port, token, sub_proxy, kport) = { let c = state.lock().unwrap(); (vbool(c.settings(), "convertLanEnabled", false), c.data_dir.clone(), vnum(c.settings(), "convertLanPort", 25500.0) as u16, vstr(c.settings(), "convertToken"), vstr(c.settings(), "subProxy"), vnum(c.settings(), "kernelPort", 7890.0) as u16) };
+    if conv_on && !token.is_empty() {
+        if crate::converter::start(&dir, port, &token, &sub_proxy, kport).is_ok() {
+            let _ = crate::converter::start_extended(&dir);
+            let c = state.lock().unwrap(); c.emit_change();
+        }
+    }
+    let (lan_on, lan_port) = { let c = state.lock().unwrap(); (vbool(c.settings(), "lanEnabled", false), vnum(c.settings(), "lanPort", 18090.0) as u16) };
+    if lan_on {
+        let token = crate::lan::token();
+        let (snap, base_url) = {
+            let c = state.lock().unwrap();
+            let snap: Vec<Value> = c.nodes().iter().map(|n| { let mut p = c.public_node(n); p["rawUri"]=json!(vstr(n,"rawUri")); p["rawClash"]=n.get("rawClash").cloned().unwrap_or(Value::Null); p["params"]=n.get("params").cloned().unwrap_or(json!({})); p["host"]=json!(vstr(n,"host")); p["port"]=json!(vnum(n,"port",0.0) as i64); p }).collect();
+            let u = c.effective_test_url();
+            (snap, u)
+        };
+        crate::lan::update(snap, &base_url);
+        if crate::lan::start(lan_port).is_ok() {
+            let mut c = state.lock().unwrap(); c.lan_token = token.clone(); c.lan_running = true; c.settings_mut()["lanToken"] = json!(token); c.save(); c.emit_change();
+        }
+    }
+}
+
 pub fn execute(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, args: &Value) -> Value {
     match dispatch(app, state, cmd, args) { Ok(v) => ok(v), Err(e) => err(e) }
 }

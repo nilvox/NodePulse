@@ -616,7 +616,7 @@ function renderSettings() {
           <section class="card setting-card convert-card">
             <div class="setting-head"><div class="setting-icon">${ic("layers")}</div><div><h3>局域网转换订阅</h3><p>subconverter-ng 独立模块：把订阅转换成 Clash / sing-box 等格式给同一 Wi-Fi 设备使用。</p></div></div>
             <div class="update-actions"><button class="btn ${S.convertLan?.enabled ? "danger" : "primary"}" data-action="toggle-convert-lan">${S.convertLan?.enabled ? "关闭转换服务" : "开启转换服务"}</button><input id="convert-port" class="num" type="number" min="1024" max="65535" value="${Number(S.convertLan?.port || s.convertLanPort || 25500)}"><button class="btn small" data-action="apply-convert-port">改端口</button></div>
-            ${S.convertLan?.enabled && S.convertLan.hosts?.[0] ? (()=>{const h=S.convertLan.hosts[0];return `<div class="convert-urls"><div>转换面板：<code>${esc(h.panel)}</code></div><div>访问令牌：<code>${esc(S.convertLan.token)}</code></div><div>示例：<code>${esc(h.example)}</code></div><button class="btn tiny" data-action="open-convert-panel">打开转换面板</button>${S.convertLan?.extended?.running ? `<button class="btn tiny" data-action="open-extended-panel">打开 Extended 规则面板</button>` : ""}</div>`;})() : `<p class="setting-desc">开启后会在局域网监听端口并提供带令牌的 /sub 转换接口；转换模块和协议内核都在“模块管理”中单独更新。</p>`}
+            ${S.convertLan?.enabled && S.convertLan.hosts?.[0] ? (()=>{const h=S.convertLan.hosts[0]; const web = h.web || (h.baseUrl + "/?token=" + encodeURIComponent(S.convertLan.token || ""));return `<div class="convert-urls"><div>浏览器转换页：<code>${esc(web)}</code></div><div>访问令牌：<code>${esc(S.convertLan.token)}</code></div><div>转换接口：<code>${esc(h.baseUrl)}/sub</code></div><button class="btn tiny primary" data-action="open-convert-web">浏览器打开转换页</button><button class="btn tiny" data-action="open-convert-panel">打开转换面板</button>${S.convertLan?.extended?.running ? `<button class="btn tiny" data-action="open-extended-panel">打开 Extended 规则面板</button>` : ""}</div>`;})() : `<p class="setting-desc">开启后会在局域网监听端口并提供浏览器转换页和带令牌的 /sub 转换接口；转换模块和协议内核都在“模块管理”中单独更新。</p>`}
           </section>
           <section class="card setting-card modules-card">
             <div class="setting-head"><div class="setting-icon">${ic("shield")}</div><div><h3>模块管理</h3><p>壳、协议内核、转换模块各自独立升级；新协议先更新对应内核，不需要重装 NodePulse。</p></div></div>
@@ -1210,6 +1210,7 @@ function openConvertLan() {
       <div><b>${c.enabled ? "局域网转换订阅已开启" : "局域网转换订阅未开启"}</b><small>${c.enabled && host ? `转换网关 ${esc(host.baseUrl)} 已就绪，浏览器或客户端都可以调用` : "开启后在本机开放转换端口，浏览器或客户端都可以调用"}</small></div>
     </div>
     <div class="form-row"><label for="convert-modal-port">转换模块端口</label><input id="convert-modal-port" class="num" type="number" min="1024" max="65535" value="${esc(String(port))}"><button class="btn small" data-action="apply-convert-modal-port">应用</button><span class="unit">网关端口 = 端口 + 3</span></div>
+    ${c.enabled && host ? `<div class="lan-url-row" style="margin-top:10px"><div><small>浏览器转换页（局域网内任何设备打开，页面里直接填订阅链接转换，和在线订阅转换站一样）</small><code>${esc(host.web || (host.baseUrl + "/?token=" + encodeURIComponent(c.token)))}</code></div><button class="icon-btn bordered" data-action="copy" data-copy="${esc(host.web || (host.baseUrl + "/?token=" + encodeURIComponent(c.token)))}" title="复制">${ic("copy")}</button><button class="btn tiny primary" data-action="open-convert-web">浏览器打开转换页</button></div>` : ""}
     ${c.enabled && host ? `<div class="tab-row convert-tabs">${tabs}</div>
     <label class="field"><span>订阅链接（可粘贴多行，一行一个；已自动填入你保存的订阅）</span><textarea id="convert-src-url" rows="2" spellcheck="false" placeholder="粘贴以 http(s):// 开头的订阅链接">${esc(draft)}</textarea></label>
     <div id="convert-src-err" class="form-error" hidden></div>
@@ -1853,6 +1854,13 @@ async function handleAction(action, el, event) {
         await call("set_convert_lan_port", { value: port });
         await refreshState({ forcePage: true });
         toast("转换服务端口已更新", "success");
+        break;
+      }
+      case "open-convert-web": {
+        const h = ST.S?.convertLan?.hosts?.[0];
+        if (!h) { toast("请先开启局域网转换服务", "warning"); break; }
+        const web = h.web || (h.baseUrl + "/?token=" + encodeURIComponent(ST.S.convertLan.token || ""));
+        await NP.openExternal(web);
         break;
       }
       case "open-convert-panel": {

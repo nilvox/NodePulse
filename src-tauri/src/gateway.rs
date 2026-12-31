@@ -17,6 +17,7 @@ static CONTENT: OnceLock<Mutex<HashMap<String, (Instant, Vec<u8>)>>> = OnceLock:
 static FETCH_CACHE: OnceLock<Mutex<HashMap<String, (Instant, Vec<u8>)>>> = OnceLock::new();
 static CONTENT_PORT: OnceLock<u16> = OnceLock::new();
 
+const CONVERTER_PAGE: &str = include_str!("converter_page.html");
 pub fn gateway_port(port: u16) -> u16 { if port + 3 == 25502 { port + 4 } else { port + 3 } }
 pub fn stop() {
     if let Some(m) = STOP.get() { if let Some(s) = m.lock().unwrap().take() { s.store(true, Ordering::SeqCst); } }
@@ -308,6 +309,7 @@ fn handle(mut stream: TcpStream) -> std::io::Result<()> {
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let (gw, ng, token, proxy, kport) = { let c = cfg().lock().unwrap(); (c.gw, c.ng, c.token.clone(), c.sub_proxy.clone(), c.kernel_port) };
     if path == "/healthz" { respond(&mut stream, "200 OK", "application/json", br#"{"ok":true,"gateway":"nodepulse-dual"}"#); return Ok(()); }
+    if path == "/" || path == "/index.html" { respond(&mut stream, "200 OK", "text/html; charset=utf-8", CONVERTER_PAGE.as_bytes()); return Ok(()); }
     if path != "/sub" {
         // Root dashboard stays on ng LAN port; gateway only serves conversion API.
         respond(&mut stream, "404 Not Found", "text/plain; charset=utf-8", "NodePulse 双引擎网关：请使用 /sub，或访问 ng 面板端口。".as_bytes()); return Ok(());

@@ -2,9 +2,9 @@
 
 > 轻量、现代的 Windows 桌面代理节点管理工具：订阅导入与测速、多协议内核推送、局域网订阅分享、双引擎订阅转换。基于 Tauri 2 + Rust 构建，界面为原生前端。
 
-当前版本：**v0.7.11**　平台：Windows 10/11 x64（WebView2）
+当前版本：**v0.7.12**　平台：Windows 10/11 x64（WebView2）
 
-[![Release](https://img.shields.io/badge/release-v0.7.11-blue)](https://github.com/nilvox/NodePulse/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.7.12-blue)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Built with Tauri](https://img.shields.io/badge/Tauri-2-24C8DB)](https://tauri.app/)
 
@@ -27,8 +27,8 @@
 
 | 包 | 说明 |
 | --- | --- |
-| `NodePulse_0.7.11_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
-| `NodePulse-0.7.11-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
+| `NodePulse_0.7.12_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
+| `NodePulse-0.7.12-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
 
 > 便携包已包含运行所需的协议内核、转换引擎、文档与自检清单，不包含任何用户数据、订阅或节点。
 
@@ -184,7 +184,7 @@ npm run build
 构建产物位于：
 
 - `src-tauri/target/release/nodepulse.exe`
-- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.11_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.12_x64-setup.exe`
 
 > 仓库中不包含体积较大的第三方内核二进制，构建前请从 Release 便携包中提取 `resources/` 目录，或从各上游项目获取对应版本。模块版本以 `src-tauri/src/modules.rs` 为准。
 
@@ -198,6 +198,18 @@ npm run build
 - **README 截图脱敏**：所有预览截图均使用合成演示数据生成（文档保留 IP `203.0.113.x`、`demo.example.com`、随机演示令牌），不来自任何真实用户环境。
 
 ---
+
+## v0.7.12 更新
+
+- **浏览器里的订阅转换页（和在线订阅转换网站一样）**：转换网关 `http://<本机IP>:<转换端口+3>/` 现在直接返回一个完整的订阅转换页面（内置在网关里，局域网内任何设备的浏览器都能打开），包含：
+  - 输出格式标签：Clash / Sing-box / V2Ray / Shadowrocket / Surge / Quantumult X / Surfboard
+  - 订阅链接输入（可粘贴多行）、来源格式（自动检测）、目标格式下拉
+  - 远程配置（可选）：默认规则（ACL4SSR 在线版）/ 仅节点列表 / ACL4SSR 精简 / ACL4SSR 完整 / ACL4SSR 去广告
+  - 节点前缀（可选）、访问令牌（从 `?token=` 自动带入）
+  - **开始转换** → 页面显示「✅ 转换成功！订阅地址：…」+ 节点数/大小，可 **📋 复制链接**、复制配置内容、下载配置文件、在新标签打开
+- 软件里「局域网转换订阅」弹窗与设置卡片新增「浏览器转换页」地址和「浏览器打开转换页」按钮，打开即带令牌：`http://<本机IP>:25503/?token=<访问令牌>`。
+- **重启后自动恢复已开启的服务**：启动时若 `convertLanEnabled` 为开启会自动拉起 subconverter-ng、Extended 与转换网关；`lanEnabled` 为开启时同时恢复局域网分享监听。
+- 其余同 0.7.11（软件弹窗内的订阅转换面板、ACL4SSR 模板、节点前缀、复制/保存）。
 
 ## v0.7.11 更新
 
