@@ -1185,27 +1185,35 @@ function openLan() {
     footer: `<button class="btn" data-action="close-modal">关闭</button><button class="btn ${lan.enabled ? "danger" : "primary"}" data-action="toggle-lan">${lan.enabled ? "关闭分享" : "开启分享"}</button>`,
   });
 }
+const CONVERT_TARGETS = [["clash", "Clash"], ["singbox", "Sing-box"], ["v2ray", "V2Ray"], ["shadowrocket", "Shadowrocket"], ["surge", "Surge"], ["quanx", "Quantumult X"], ["surfboard", "Surfboard"]];
+function buildConvertUrl(c, host, target, src) {
+  const urls = String(src || "").split(/\n+/).map((x) => x.trim()).filter(Boolean);
+  return `${host.baseUrl}/sub?target=${encodeURIComponent(target)}&list=true&url=${encodeURIComponent(urls.join("|"))}&token=${encodeURIComponent(c.token)}`;
+}
 function openConvertLan() {
   const c = ST.S?.convertLan || { enabled: false, port: ST.S?.settings?.convertLanPort || 25500, token: "", hosts: [] };
   const host = c.hosts?.[0];
   const port = Number(c.port || ST.S?.settings?.convertLanPort || 25500);
+  const saved = (ST.S?.subscriptions || []).map((x) => x.url || "").filter((u) => /^https?:\/\//i.test(u));
+  const draft = ST.convertSrcDraft !== undefined ? ST.convertSrcDraft : saved.join("\n");
+  const target = ST.convertTarget || "clash";
+  const tabs = CONVERT_TARGETS.map(([v, label]) => `<button type="button" class="tab-btn ${v === target ? "active" : ""}" data-action="convert-target" data-target="${v}">${label}</button>`).join("");
+  const label = (CONVERT_TARGETS.find((x) => x[0] === target) || ["", target])[1];
   const body = `<div class="lan-status ${c.enabled ? "on" : ""}">
       <span class="engine-dot"></span>
-      <div><b>${c.enabled ? "局域网转换订阅已开启" : "局域网转换订阅未开启"}</b><small>${c.enabled && host ? `网关 ${esc(host.baseUrl)} 已就绪：浏览器或客户端可直接调用 /sub 转换接口。` : "开启后开放本机端口，用浏览器/客户端把订阅链接转换成 Clash / sing-box 配置。"}</small></div>
+      <div><b>${c.enabled ? "局域网转换订阅已开启" : "局域网转换订阅未开启"}</b><small>${c.enabled && host ? `转换网关 ${esc(host.baseUrl)} 已就绪，浏览器或客户端都可以调用` : "开启后在本机开放转换端口，浏览器或客户端都可以调用"}</small></div>
     </div>
     <div class="form-row"><label for="convert-modal-port">转换模块端口</label><input id="convert-modal-port" class="num" type="number" min="1024" max="65535" value="${esc(String(port))}"><button class="btn small" data-action="apply-convert-modal-port">应用</button><span class="unit">网关端口 = 端口 + 3</span></div>
-    ${c.enabled && host ? `<div class="convert-urls">
-      <div class="lan-url-row"><div><small>转换网关</small><code>${esc(host.baseUrl)}</code></div><button class="icon-btn bordered" data-action="copy" data-copy="${esc(host.baseUrl)}" title="复制">${ic("copy")}</button></div>
-      <div class="lan-url-row"><div><small>访问令牌</small><code>${esc(c.token)}</code></div><button class="icon-btn bordered" data-action="copy" data-copy="${esc(c.token)}" title="复制">${ic("copy")}</button></div>
-      <div class="field"><span>订阅链接（输入后生成可直接在浏览器打开的转换地址）</span><input id="convert-src-url" type="text" placeholder="https://nilvox.github.io/node-subscription/unchecked/uri.txt" spellcheck="false"></div>
-      <div class="form-row"><label for="convert-target">输出格式</label><select id="convert-target"><option value="clash">Clash</option><option value="singbox">sing-box</option><option value="v2ray">V2Ray / Base64</option><option value="surge">Surge</option><option value="loon">Loon</option></select><button class="btn small primary" data-action="build-convert-url">生成转换地址</button></div>
-      <div id="convert-built"></div>
-      <p class="hint">${ic("info")}转换由内置 subconverter-ng 完成；订阅由 NodePulse 拉取（自动走系统代理 / 本地内核 / GitHub Pages 镜像），不需要浏览器能直连订阅地址。</p>
-    </div>` : `<div class="empty-inline">开启后这里会显示转换网关、访问令牌和转换地址生成器。</div>`}`;
+    ${c.enabled && host ? `<div class="tab-row convert-tabs">${tabs}</div>
+    <label class="field"><span>订阅链接（可粘贴多行，一行一个；已自动填入你保存的订阅）</span><textarea id="convert-src-url" rows="2" spellcheck="false" placeholder="粘贴以 http(s):// 开头的订阅链接">${esc(draft)}</textarea></label>
+    <div id="convert-src-err" class="form-error" hidden></div>
+    <div class="update-actions"><button class="btn primary" data-action="run-convert" id="btn-run-convert">${ic("refresh")}开始转换</button><span class="unit">当前输出：<b id="convert-target-label">${esc(label)}</b></span><span class="spacer" style="flex:1"></span><span class="unit">令牌 <code>${esc(c.token)}</code></span><button class="btn tiny" data-action="copy" data-copy="${esc(c.token)}">复制令牌</button></div>
+    <div id="convert-result"><div class="empty-inline">点「开始转换」后会显示转换结果，可复制配置、保存为文件，或把生成的转换地址填进 Clash / sing-box 客户端的订阅。</div></div>
+    <p class="hint">${ic("info")}转换由内置 subconverter-ng 完成；订阅由 NodePulse 拉取（自动走系统代理 / 本地内核 / GitHub Pages 镜像），不需要浏览器能直连订阅地址。</p>` : `<div class="empty-inline">开启后这里会显示转换面板：订阅链接、输出格式选择、开始转换与结果下载。</div>`}`;
   showModal({
     type: "convert",
     title: "局域网转换订阅",
-    subtitle: "开放本机端口给浏览器或其他设备调用，用内置 subconverter 把订阅链接转换为 Clash / sing-box 等配置。",
+    subtitle: "粘贴订阅链接，选择输出格式，点开始转换；也可把生成的地址填进 Clash / sing-box 客户端。",
     cls: "modal-wide",
     body,
     footer: `<button class="btn" data-action="close-modal">关闭</button><button class="btn ${c.enabled ? "danger" : "primary"}" data-action="toggle-convert-lan">${c.enabled ? "关闭转换服务" : "开启转换服务"}</button>`,
@@ -1745,16 +1753,77 @@ async function handleAction(action, el, event) {
         toast("转换服务端口已更新", "success");
         break;
       }
-      case "build-convert-url": {
+      case "convert-target": {
+        const ta = document.getElementById("convert-src-url");
+        if (ta) ST.convertSrcDraft = ta.value;
+        ST.convertTarget = d.target || "clash";
+        openConvertLan();
+        break;
+      }
+      case "run-convert": {
         const c = ST.S?.convertLan;
         const h = c?.hosts?.[0];
+        const ta = document.getElementById("convert-src-url");
+        const errBox = document.getElementById("convert-src-err");
+        const resultBox = document.getElementById("convert-result");
         if (!c?.enabled || !h) { toast("请先开启转换服务", "warning"); break; }
-        const src = document.getElementById("convert-src-url")?.value?.trim() || "";
-        if (!/^https?:\/\//i.test(src)) { toast("请输入 http(s) 开头的订阅链接", "warning"); break; }
-        const target = document.getElementById("convert-target")?.value || "clash";
-        const url = `${h.baseUrl}/sub?target=${encodeURIComponent(target)}&list=true&url=${encodeURIComponent(src)}&token=${encodeURIComponent(c.token)}`;
-        const box = document.getElementById("convert-built");
-        if (box) box.innerHTML = `<div class="lan-url-row"><div><small>转换地址（${esc(target)}）</small><code>${esc(url)}</code></div><button class="icon-btn bordered" data-action="copy" data-copy="${esc(url)}" title="复制">${ic("copy")}</button><button class="btn tiny" data-action="open-convert-result" data-url="${esc(url)}">浏览器打开</button></div>`;
+        if (errBox) { errBox.hidden = true; errBox.textContent = ""; }
+        const src = ta?.value?.trim() || "";
+        ST.convertSrcDraft = src;
+        const lines = src.split(/\n+/).map((x) => x.trim()).filter(Boolean);
+        const bad = lines.find((u) => !/^https?:\/\//i.test(u));
+        if (!lines.length || bad) {
+          if (errBox) { errBox.hidden = false; errBox.textContent = lines.length ? `这行不是 http(s) 订阅链接：${bad}` : "请先在「订阅链接」里粘贴 http(s):// 开头的订阅地址"; }
+          ta?.focus();
+          break;
+        }
+        const target = ST.convertTarget || "clash";
+        const url = buildConvertUrl(c, h, target, lines.join("\n"));
+        const btn = el;
+        const oldHtml = btn?.innerHTML;
+        if (btn) { btn.disabled = true; btn.innerHTML = `${ic("refresh", "spin")}转换中…`; }
+        if (resultBox) resultBox.innerHTML = `<div class="empty-inline">正在转换…（首次需要拉取订阅，约 10–20 秒）</div>`;
+        try {
+          const got = await NP.httpGet(url);
+          const text = String(got?.body || "");
+          if (!got || !got.ok) {
+            const msg = (text ? text.split("\n").slice(0, 4).join(" ") : (got?.error || "请求失败")).slice(0, 300) || `HTTP ${got?.status || "?"}`;
+            throw new Error(msg.replace(/^#\s*/, ""));
+          }
+          let nodes = 0;
+          if (target === "clash") nodes = (text.match(/^\s+- name:/gm) || []).length;
+          else if (target === "singbox") { try { const j = JSON.parse(text); nodes = (j.outbounds || []).filter((o) => o.type !== "selector" && o.type !== "urltest").length; } catch (_) {} }
+          else nodes = (text.match(/^(vless|vmess|trojan|ss|ssr|hysteria|hysteria2|tuic|anytls):\/\//gm) || []).length || 0;
+          ST.convertResult = { text, target, url, nodes };
+          const size = bytesLabel(new Blob([text]).size);
+          const preview = text.slice(0, 900);
+          const label = (CONVERT_TARGETS.find((x) => x[0] === target) || ["", target])[1];
+          if (resultBox) resultBox.innerHTML = `<div class="lan-status on"><span class="engine-dot"></span><div><b>转换成功 · ${esc(label)}${nodes ? ` · ${fmt(nodes)} 个节点` : ""} · ${size}</b><small>配置已就绪：复制、保存为文件，或把下面的转换地址填进客户端</small></div></div>
+            <div class="lan-url-row"><div><small>转换地址（可直接填进 Clash / sing-box 客户端的订阅）</small><code>${esc(url)}</code></div><button class="icon-btn bordered" data-action="copy" data-copy="${esc(url)}" title="复制地址">${ic("copy")}</button><button class="btn tiny" data-action="open-convert-result" data-url="${esc(url)}">浏览器打开</button></div>
+            <div class="update-actions"><button class="btn small primary" data-action="copy-convert-result">${ic("copy")}复制配置</button><button class="btn small" data-action="save-convert-result">${ic("download")}保存为文件</button></div>
+            <pre class="convert-preview">${esc(preview)}${text.length > preview.length ? "\n…" : ""}</pre>`;
+          resultBox?.scrollIntoView({ block: "nearest" });
+        } catch (error) {
+          if (resultBox) resultBox.innerHTML = `<div class="form-error">转换失败：${esc(error.message || String(error))}</div>`;
+        } finally {
+          if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = oldHtml; }
+        }
+        break;
+      }
+      case "copy-convert-result": {
+        const r = ST.convertResult;
+        if (!r?.text) { toast("还没有转换结果", "warning"); break; }
+        await copyText(r.text, `已复制转换后的配置（${bytesLabel(new Blob([r.text]).size)}）`);
+        break;
+      }
+      case "save-convert-result": {
+        const r = ST.convertResult;
+        if (!r?.text) { toast("还没有转换结果", "warning"); break; }
+        const ext = { clash: "yaml", singbox: "json", v2ray: "txt", shadowrocket: "conf", surge: "conf", quanx: "conf", surfboard: "conf" }[r.target] || "txt";
+        const saved = await NP.saveFile(`nodepulse-${r.target}-${Date.now()}.${ext}`, r.text);
+        if (saved?.canceled) break;
+        if (saved?.error) { toast("保存失败：" + saved.error, "error"); break; }
+        toast(`已保存到 ${saved?.path || "文件"}`, "success");
         break;
       }
       case "open-convert-result": {

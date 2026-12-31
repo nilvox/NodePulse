@@ -2,9 +2,9 @@
 
 > 轻量、现代的 Windows 桌面代理节点管理工具：订阅导入与测速、多协议内核推送、局域网订阅分享、双引擎订阅转换。基于 Tauri 2 + Rust 构建，界面为原生前端。
 
-当前版本：**v0.7.9**　平台：Windows 10/11 x64（WebView2）
+当前版本：**v0.7.10**　平台：Windows 10/11 x64（WebView2）
 
-[![Release](https://img.shields.io/badge/release-v0.7.9-blue)](https://github.com/nilvox/NodePulse/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.7.10-blue)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Built with Tauri](https://img.shields.io/badge/Tauri-2-24C8DB)](https://tauri.app/)
 
@@ -27,8 +27,8 @@
 
 | 包 | 说明 |
 | --- | --- |
-| `NodePulse_0.7.9_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
-| `NodePulse-0.7.9-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
+| `NodePulse_0.7.10_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
+| `NodePulse-0.7.10-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
 
 > 便携包已包含运行所需的协议内核、转换引擎、文档与自检清单，不包含任何用户数据、订阅或节点。
 
@@ -184,7 +184,7 @@ npm run build
 构建产物位于：
 
 - `src-tauri/target/release/nodepulse.exe`
-- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.9_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.10_x64-setup.exe`
 
 > 仓库中不包含体积较大的第三方内核二进制，构建前请从 Release 便携包中提取 `resources/` 目录，或从各上游项目获取对应版本。模块版本以 `src-tauri/src/modules.rs` 为准。
 
@@ -198,6 +198,16 @@ npm run build
 - **README 截图脱敏**：所有预览截图均使用合成演示数据生成（文档保留 IP `203.0.113.x`、`demo.example.com`、随机演示令牌），不来自任何真实用户环境。
 
 ---
+
+## v0.7.10 更新
+
+- **局域网转换订阅改为「订阅转换」面板**（参考常见订阅转换工具）：
+  - 输出格式标签页：Clash / Sing-box / V2Ray / Shadowrocket / Surge / Quantumult X / Surfboard（对齐常见在线订阅转换工具）；
+  - 「订阅链接」自动预填已保存的订阅地址（可粘贴多行，一行一个）；
+  - 点 **开始转换** 直接在弹窗内转换并显示结果：节点数 / 大小 / 前 900 字符预览，可 **复制配置**、**保存为文件**（Clash `.yaml`、sing-box `.json` 等）、**复制转换地址** 或 **浏览器打开**；
+  - 转换失败的报错（如令牌、超时、解析失败）直接显示在结果区，不再只弹 toast。
+- **空输入给出明确行内错误**：未填链接或某行不是 `http(s)://` 时，在输入框下方显示红色提示并聚焦输入框。
+- 转换仍走 `http://<本机IP>:25503/sub` 网关（订阅由 NodePulse 拉取，自动走系统代理 / 本地内核 / GitHub Pages 镜像），生成的转换地址可直接填入 Clash / sing-box 客户端订阅。
 
 ## v0.7.9 更新
 

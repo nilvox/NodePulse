@@ -75,9 +75,19 @@ fn np_write_clipboard(text: String) -> Value {
     match clipboard_win::set_clipboard_string(&text) { Ok(_) => json!({"ok": true}), Err(e) => json!({"ok": false, "error": e.to_string()}) }
 }
 
+#[tauri::command]
+fn np_http_get(url: String) -> Value {
+    if !(url.starts_with("http://") || url.starts_with("https://")) { return json!({"ok": false, "error": "unsupported url"}); }
+    let agent = core::http_builder(std::time::Duration::from_secs(75)).build();
+    match agent.get(&url).call() {
+        Ok(resp) => { let status = resp.status(); let text = resp.into_string().unwrap_or_default(); json!({"ok": status >= 200 && status < 300, "status": status, "body": text}) }
+        Err(ureq::Error::Status(code, resp)) => { let text = resp.into_string().unwrap_or_default(); json!({"ok": false, "status": code, "body": text}) }
+        Err(e) => json!({"ok": false, "error": e.to_string()}),
+    }
+}
 fn main() {
     let app = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![np_command, np_save_file, np_open_file, np_read_files, np_open_external, np_read_clipboard, np_write_clipboard])
+        .invoke_handler(tauri::generate_handler![np_command, np_save_file, np_open_file, np_read_files, np_open_external, np_read_clipboard, np_write_clipboard, np_http_get])
         .setup(|app| {
             let handle = app.handle().clone();
             let core = core::Core::new(handle);

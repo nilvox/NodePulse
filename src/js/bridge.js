@@ -21,6 +21,7 @@
     openExternal: (url) => tauri.core.invoke("np_open_external", { url }),
     readClipboard: () => tauri.core.invoke("np_read_clipboard"),
     writeClipboard: (text) => tauri.core.invoke("np_write_clipboard", { text }),
+    httpGet: (url) => tauri.core.invoke("np_http_get", { url }),
     platform: "win32",
     versions: { electron: null, node: null, chrome: "WebView2" },
   };
