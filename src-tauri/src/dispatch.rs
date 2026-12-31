@@ -66,7 +66,8 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
                 core.notify(&format!("这个订阅地址已存在，已刷新「{}」", existing_name.unwrap_or_default()), "info");
                 return Ok(Value::Object(map));
             }
-            let text = fetch_text(&url, 45000)?;
+            let (sub_proxy, kernel_port) = { let core = state.lock().unwrap(); (vstr(core.settings(),"subProxy"), vnum(core.settings(),"kernelPort",7890.0) as u16) };
+            let text = fetch_text(&url, 45000, &sub_proxy, kernel_port)?;
             assert_subscription_text(&text)?;
             let name = { let n = vstr(a,"name"); if n.trim().is_empty() { name_from_url(&url) } else { n } };
             let mut core = state.lock().unwrap();
@@ -275,6 +276,7 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
         "set_speed_concurrency" => { let v = clamp(vnum(a,"value",5.0), 1.0, 20.0) as i64; core.settings_mut()["speedConcurrency"] = json!(v); core.save(); core.emit_change(); Ok(core.settings().clone()) }
         "set_speed_url" => { let v = vstr(a,"value").trim().to_string(); let next = if v.is_empty() { DEFAULT_SPEED_URL.to_string() } else { normalize_test_url(&v).ok_or_else(|| "下载测速地址需为合法的 http:// 或 https:// 地址".to_string())? }; core.settings_mut()["speedTestUrl"] = json!(next); core.save(); core.notify("下载测速地址已保存", "success"); Ok(json!({"speedTestUrl": next, "speedTestTimeoutMs": vnum(core.settings(),"speedTestTimeoutMs",15000.0) as i64})) }
         "get_speed_url" => Ok(json!({"speedTestUrl": vstr(core.settings(),"speedTestUrl"), "speedTestTimeoutMs": vnum(core.settings(),"speedTestTimeoutMs",15000.0) as i64})),
+        "set_sub_proxy" => { let v = vstr(a,"value").trim().to_string(); let low = v.to_lowercase(); if !v.is_empty() && low != "auto" && low != "direct" && low != "off" && low != "直连" && crate::core::normalize_proxy(&v).is_none() { return Err("代理地址格式不正确，请填写如 http://127.0.0.1:7890，或留空使用自动模式".into()); } core.settings_mut()["subProxy"] = json!(v); core.save(); core.notify("订阅拉取代理已保存", "success"); core.emit_change(); Ok(core.settings().clone()) }
         "set_sort" => { let v = vstr(a,"value"); core.filters.sort = if ["default","latency","name","alias","status","result","type","host","port","cipher","transport","subscription","speed"].contains(&v.as_str()) { v } else { "default".into() }; core.filters.page = 1; core.emit_change(); Ok(core.filters.to_value()) }
         "set_sort_order" => { core.filters.order = if vstr(a,"value") == "desc" { "desc".into() } else { "asc".into() }; core.filters.page = 1; core.emit_change(); Ok(core.filters.to_value()) }
         "set_alias" => { core.filters.alias = vstr(a,"value"); core.selected.clear(); core.filters.page = 1; core.emit_change(); Ok(core.filters.to_value()) }
@@ -327,7 +329,7 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
 }
 
 fn refresh_one(state: &Arc<Mutex<Core>>, id: &str) -> R<Value> {
-    let (url, sub_name) = {
+    let (url, sub_name, sub_proxy, kernel_port) = {
         let mut core = state.lock().unwrap();
         if core.is_testing.load(Ordering::SeqCst) { return Err("正在测试中，先停止当前批次".into()); }
         let sub = core.subs().iter().find(|s| vstr(s,"id") == id).cloned().ok_or_else(|| "订阅不存在".to_string())?;
@@ -335,9 +337,10 @@ fn refresh_one(state: &Arc<Mutex<Core>>, id: &str) -> R<Value> {
         if url.is_empty() { return Err("这个订阅没有可刷新的地址".into()); }
         if core.refreshing.contains(id) { return Err("这个订阅正在刷新，请稍候".into()); }
         core.refreshing.insert(id.to_string());
-        (url, vstr(&sub,"name"))
+        let (sub_proxy, kernel_port) = (vstr(core.settings(),"subProxy"), vnum(core.settings(),"kernelPort",7890.0) as u16);
+        (url, vstr(&sub,"name"), sub_proxy, kernel_port)
     };
-    let fetched = fetch_text(&url, 45000).and_then(|text| { assert_subscription_text(&text)?; let parsed = parser::parse(&text); if parsed.nodes.is_empty() { Err(parsed.error.unwrap_or_else(|| "没有解析到支持的节点".into())) } else { Ok(parsed) } });
+    let fetched = fetch_text(&url, 45000, &sub_proxy, kernel_port).and_then(|text| { assert_subscription_text(&text)?; let parsed = parser::parse(&text); if parsed.nodes.is_empty() { Err(parsed.error.unwrap_or_else(|| "没有解析到支持的节点".into())) } else { Ok(parsed) } });
     let mut core = state.lock().unwrap();
     core.refreshing.remove(id);
     match fetched {

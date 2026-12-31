@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
-pub const APP_VERSION: &str = "0.7.4";
+pub const APP_VERSION: &str = "0.7.5";
 pub const DEFAULT_UPDATE_REPO: &str = "nilvox/NodePulse";
 pub const DEFAULT_CONVERT_PORT: u16 = 25500;
 pub const DEFAULT_TEST_URL: &str = "https://cp.cloudflare.com/generate_204";
@@ -180,7 +180,7 @@ impl Core {
             ("lowSpeedMBps", json!(0.5)), ("kernelPort", json!(7890)), ("autoRemoveFailed", json!(true)),
             ("themeMode", json!("system")), ("resolveCountries", json!(true)),
             ("onlyEnabledSubs", json!(false)), ("testUrl", Value::Null), ("lanEnabled", json!(false)), ("updateRepo", json!(DEFAULT_UPDATE_REPO)), ("dedupeOnImport", json!(true)),
-            ("convertLanEnabled", json!(false)), ("convertLanPort", json!(DEFAULT_CONVERT_PORT)), ("convertToken", json!("")),
+            ("convertLanEnabled", json!(false)), ("convertLanPort", json!(DEFAULT_CONVERT_PORT)), ("convertToken", json!("")), ("subProxy", json!("")),
         ];
         for (k, v) in defaults { if s.get(k).is_none() { s[k] = v; } }
         if !["tcp","tls","quic","udp","http"].contains(&vstr(s, "testMode").as_str()) { s["testMode"] = json!("tcp"); }
@@ -565,21 +565,103 @@ pub fn name_from_url(u: &str) -> String {
         n.chars().take(40).collect()
     } else { "订阅".into() }
 }
-pub fn fetch_text(url: &str, timeout_ms: u64) -> Result<String, String> {
+pub fn normalize_proxy(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() { return None; }
+    let with_scheme = if s.contains("://") { s.to_string() } else { format!("http://{}", s) };
+    if !(with_scheme.starts_with("http://") || with_scheme.starts_with("https://")) { return None; }
+    if with_scheme.split("://").nth(1).unwrap_or("").is_empty() { return None; }
+    Some(with_scheme)
+}
+fn system_proxy_from_env() -> Option<String> {
+    for k in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"] {
+        if let Ok(v) = std::env::var(k) { if let Some(p) = normalize_proxy(&v) { return Some(p); } }
+    }
+    None
+}
+#[cfg(windows)]
+fn system_proxy_from_registry() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    let mut c1 = std::process::Command::new("reg");
+    c1.args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings", "/v", "ProxyEnable"]);
+    c1.creation_flags(0x08000000);
+    let o1 = c1.output().ok()?;
+    if !String::from_utf8_lossy(&o1.stdout).contains("0x1") { return None; }
+    let mut c2 = std::process::Command::new("reg");
+    c2.args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings", "/v", "ProxyServer"]);
+    c2.creation_flags(0x08000000);
+    let o2 = c2.output().ok()?;
+    let text = String::from_utf8_lossy(&o2.stdout).to_string();
+    let val = text.split("REG_SZ").nth(1)?.trim().trim_matches('"').to_string();
+    if val.is_empty() { return None; }
+    // ProxyServer 可能是 "host:port" 或 "http=host:port;https=host:port"
+    let chosen = if val.contains('=') {
+        val.split(';').filter_map(|kv| kv.split_once('='))
+            .find(|(k, _)| k.eq_ignore_ascii_case("https"))
+            .or_else(|| val.split(';').filter_map(|kv| kv.split_once('=')).find(|(k, _)| k.eq_ignore_ascii_case("http")))
+            .map(|(_, v)| v.to_string()).unwrap_or_default()
+    } else { val };
+    normalize_proxy(&chosen)
+}
+#[cfg(not(windows))]
+fn system_proxy_from_registry() -> Option<String> { None }
+
+fn fetch_once(url: &str, timeout_ms: u64, proxy: Option<&str>) -> Result<String, String> {
     let timeout = Duration::from_millis(timeout_ms.clamp(5000, 120000));
     let ua = format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 NodePulse/{}", APP_VERSION);
-    let resp = http_builder(timeout).user_agent(&ua)
-        .build().get(url)
+    let mut b = http_builder(timeout).user_agent(&ua);
+    if let Some(p) = proxy {
+        let pr = ureq::Proxy::new(p).map_err(|e| format!("代理地址无效（{p}）：{e}"))?;
+        b = b.proxy(pr);
+    }
+    let resp = b.build().get(url)
         .set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
         .set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.7").set("Cache-Control", "no-cache")
         .call().map_err(|e| match e {
-            ureq::Error::Status(code, _) => { let hint = match code { 401|403=>"（订阅站拒绝访问，请检查订阅 Token 或地址）",404=>"（订阅地址不存在）",c if c>=500=>"（订阅站服务器错误，请稍后重试）",_=>""}; format!("HTTP {}{}", code, hint) },
+            ureq::Error::Status(code, _) => { let hint = match code { 401|403=>"（订阅站拒绝访问，请检查订阅 Token 或地址）",404=>"（订阅地址不存在）",c if c>=500=>"（订阅站服务器错误，请稍后重试）",_=>""}; format!("订阅站返回 HTTP {code}{hint}") }
             ureq::Error::Transport(t) => format!("订阅网络连接失败：{}（请确认代理/VPN 与系统代理设置）", t),
         })?;
     let mut bytes = Vec::new();
     resp.into_reader().take(26 * 1024 * 1024).read_to_end(&mut bytes).map_err(|e| format!("下载失败：{e}"))?;
     if bytes.len() > 25 * 1024 * 1024 { return Err("订阅内容超过 25MB".into()); }
     Ok(parser::decode_subscription_bytes(&bytes))
+}
+
+/// 拉取订阅文本。
+/// proxy_setting 为空 / "auto"：依次尝试系统代理（环境变量 + Windows 系统代理）、本地内核端口、127.0.0.1:7890，最后直连；
+/// "direct" / "off"：强制直连；其他值：作为 HTTP 代理地址使用（如 http://127.0.0.1:7890）。
+pub fn fetch_text(url: &str, timeout_ms: u64, proxy_setting: &str, kernel_port: u16) -> Result<String, String> {
+    let setting = proxy_setting.trim();
+    let low = setting.to_lowercase();
+    let attempts: Vec<Option<String>> = if setting.is_empty() || low == "auto" {
+        let mut v: Vec<Option<String>> = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        let mut pushp = |p: Option<String>, v: &mut Vec<Option<String>>, seen: &mut Vec<String>| {
+            if let Some(x) = p { if !seen.contains(&x) { seen.push(x.clone()); v.push(Some(x)); } }
+        };
+        pushp(system_proxy_from_env(), &mut v, &mut seen);
+        pushp(system_proxy_from_registry(), &mut v, &mut seen);
+        pushp(Some(format!("http://127.0.0.1:{}", kernel_port)), &mut v, &mut seen);
+        pushp(Some("http://127.0.0.1:7890".to_string()), &mut v, &mut seen);
+        v.push(None);
+        v
+    } else if low == "direct" || low == "off" || low == "直连" {
+        vec![None]
+    } else {
+        match normalize_proxy(setting) {
+            Some(p) => vec![Some(p)],
+            None => return Err("订阅拉取代理格式不正确，请填写如 http://127.0.0.1:7890，或留空使用自动模式".into()),
+        }
+    };
+    let mut last_err = String::new();
+    for p in &attempts {
+        let t = if p.is_some() { timeout_ms.min(20000) } else { timeout_ms };
+        match fetch_once(url, t, p.as_deref()) {
+            Ok(x) => return Ok(x),
+            Err(e) => { last_err = format!("{} [{}]", e, p.as_deref().unwrap_or("直连")); }
+        }
+    }
+    Err(format!("{}；已尝试 {} 条拉取路径。可在「设置 → 订阅拉取代理」中填写本地代理地址（例如 http://127.0.0.1:7890）", last_err, attempts.len()))
 }
 pub fn http_builder(timeout: Duration) -> ureq::AgentBuilder {
     let b = ureq::AgentBuilder::new().timeout(timeout);
