@@ -2,9 +2,9 @@
 
 > 轻量、现代的 Windows 桌面代理节点管理工具：订阅导入与测速、多协议内核推送、局域网订阅分享、双引擎订阅转换。基于 Tauri 2 + Rust 构建，界面为原生前端。
 
-当前版本：**v0.7.10**　平台：Windows 10/11 x64（WebView2）
+当前版本：**v0.7.11**　平台：Windows 10/11 x64（WebView2）
 
-[![Release](https://img.shields.io/badge/release-v0.7.10-blue)](https://github.com/nilvox/NodePulse/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.7.11-blue)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Built with Tauri](https://img.shields.io/badge/Tauri-2-24C8DB)](https://tauri.app/)
 
@@ -27,8 +27,8 @@
 
 | 包 | 说明 |
 | --- | --- |
-| `NodePulse_0.7.10_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
-| `NodePulse-0.7.10-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
+| `NodePulse_0.7.11_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
+| `NodePulse-0.7.11-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
 
 > 便携包已包含运行所需的协议内核、转换引擎、文档与自检清单，不包含任何用户数据、订阅或节点。
 
@@ -184,7 +184,7 @@ npm run build
 构建产物位于：
 
 - `src-tauri/target/release/nodepulse.exe`
-- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.10_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.11_x64-setup.exe`
 
 > 仓库中不包含体积较大的第三方内核二进制，构建前请从 Release 便携包中提取 `resources/` 目录，或从各上游项目获取对应版本。模块版本以 `src-tauri/src/modules.rs` 为准。
 
@@ -198,6 +198,15 @@ npm run build
 - **README 截图脱敏**：所有预览截图均使用合成演示数据生成（文档保留 IP `203.0.113.x`、`demo.example.com`、随机演示令牌），不来自任何真实用户环境。
 
 ---
+
+## v0.7.11 更新
+
+- **订阅转换面板补齐参考页的三项能力**（[在线订阅转换工具](https://tools.huanghaiwan.com/tools/sub-converter.html)）：
+  - **远程配置（可选）**：默认规则（ACL4SSR 在线版）/ 仅节点列表 / ACL4SSR 精简 / ACL4SSR 完整 / ACL4SSR 去广告。选择规则模板后输出完整 Clash 配置（mixed-port / dns / proxies / proxy-groups / rules，实测 4–10 MB），不再只是 proxies 节点列表；
+  - **节点前缀（可选）**：如 `HK-`、`我的节点`，转换时通过 `/sub?prefix=` 注入 `rename` 规则批量加在节点名前面（带国旗 emoji 的节点形如 `🇿🇦 PFX-南非 …`）；
+  - 目标格式已含 Clash / Sing-box / V2Ray / Shadowrocket / Surge / Quantumult X / Surfboard。
+- **网关提前拉取规则模板并改写规则源**：`/sub?config=default|mini|full|ad` 时由 NodePulse 经 jsDelivr 拉取 ACL4SSR INI，把其中的 `raw.githubusercontent.com` 规则集地址改写为 `cdn.jsdelivr.net/gh/...`（本机直连 raw.githubusercontent 会超时），存到回环内容地址再交给 subconverter-ng 生成配置；也支持直接传外部 `config=<http INI URL>`。
+- 转换结果继续支持：复制配置、保存为文件、复制转换地址、浏览器打开。
 
 ## v0.7.10 更新
 

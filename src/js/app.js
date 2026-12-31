@@ -1186,9 +1186,15 @@ function openLan() {
   });
 }
 const CONVERT_TARGETS = [["clash", "Clash"], ["singbox", "Sing-box"], ["v2ray", "V2Ray"], ["shadowrocket", "Shadowrocket"], ["surge", "Surge"], ["quanx", "Quantumult X"], ["surfboard", "Surfboard"]];
-function buildConvertUrl(c, host, target, src) {
+const CONVERT_CONFIGS = [["default", "默认规则（ACL4SSR 在线版）"], ["list", "仅节点列表（不套规则）"], ["mini", "ACL4SSR 精简"], ["full", "ACL4SSR 完整"], ["ad", "ACL4SSR 去广告"]];
+function buildConvertUrl(c, host, target, src, config, prefix) {
   const urls = String(src || "").split(/\n+/).map((x) => x.trim()).filter(Boolean);
-  return `${host.baseUrl}/sub?target=${encodeURIComponent(target)}&list=true&url=${encodeURIComponent(urls.join("|"))}&token=${encodeURIComponent(c.token)}`;
+  let q = `target=${encodeURIComponent(target)}&url=${encodeURIComponent(urls.join("|"))}&token=${encodeURIComponent(c.token)}`;
+  const cfg = config || "default";
+  if (cfg === "list") q += "&list=true"; else q += `&config=${encodeURIComponent(cfg)}`;
+  const pfx = String(prefix || "").trim();
+  if (pfx) q += `&prefix=${encodeURIComponent(pfx)}`;
+  return `${host.baseUrl}/sub?${q}`;
 }
 function openConvertLan() {
   const c = ST.S?.convertLan || { enabled: false, port: ST.S?.settings?.convertLanPort || 25500, token: "", hosts: [] };
@@ -1207,6 +1213,8 @@ function openConvertLan() {
     ${c.enabled && host ? `<div class="tab-row convert-tabs">${tabs}</div>
     <label class="field"><span>订阅链接（可粘贴多行，一行一个；已自动填入你保存的订阅）</span><textarea id="convert-src-url" rows="2" spellcheck="false" placeholder="粘贴以 http(s):// 开头的订阅链接">${esc(draft)}</textarea></label>
     <div id="convert-src-err" class="form-error" hidden></div>
+    <div class="form-row"><label for="convert-config">远程配置（可选）</label><select id="convert-config">${CONVERT_CONFIGS.map(([v, l]) => `<option value="${v}" ${v === (ST.convertConfig || "default") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select><span class="unit">规则模板来自 ACL4SSR（经 jsDelivr）</span></div>
+    <div class="form-row"><label for="convert-prefix">节点前缀（可选）</label><input id="convert-prefix" type="text" placeholder="例如：HK- 或 我的节点" value="${esc(ST.convertPrefix || "")}" spellcheck="false"></div>
     <div class="update-actions"><button class="btn primary" data-action="run-convert" id="btn-run-convert">${ic("refresh")}开始转换</button><span class="unit">当前输出：<b id="convert-target-label">${esc(label)}</b></span><span class="spacer" style="flex:1"></span><span class="unit">令牌 <code>${esc(c.token)}</code></span><button class="btn tiny" data-action="copy" data-copy="${esc(c.token)}">复制令牌</button></div>
     <div id="convert-result"><div class="empty-inline">点「开始转换」后会显示转换结果，可复制配置、保存为文件，或把生成的转换地址填进 Clash / sing-box 客户端的订阅。</div></div>
     <p class="hint">${ic("info")}转换由内置 subconverter-ng 完成；订阅由 NodePulse 拉取（自动走系统代理 / 本地内核 / GitHub Pages 镜像），不需要浏览器能直连订阅地址。</p>` : `<div class="empty-inline">开启后这里会显示转换面板：订阅链接、输出格式选择、开始转换与结果下载。</div>`}`;
@@ -1778,7 +1786,13 @@ async function handleAction(action, el, event) {
           break;
         }
         const target = ST.convertTarget || "clash";
-        const url = buildConvertUrl(c, h, target, lines.join("\n"));
+        const cfgSel = document.getElementById("convert-config");
+        const pfxInput = document.getElementById("convert-prefix");
+        const cfg = cfgSel?.value || "default";
+        const pfx = pfxInput?.value || "";
+        ST.convertConfig = cfg;
+        ST.convertPrefix = pfx;
+        const url = buildConvertUrl(c, h, target, lines.join("\n"), cfg, pfx);
         const btn = el;
         const oldHtml = btn?.innerHTML;
         if (btn) { btn.disabled = true; btn.innerHTML = `${ic("refresh", "spin")}转换中…`; }
@@ -1791,14 +1805,17 @@ async function handleAction(action, el, event) {
             throw new Error(msg.replace(/^#\s*/, ""));
           }
           let nodes = 0;
-          if (target === "clash") nodes = (text.match(/^\s+- name:/gm) || []).length;
-          else if (target === "singbox") { try { const j = JSON.parse(text); nodes = (j.outbounds || []).filter((o) => o.type !== "selector" && o.type !== "urltest").length; } catch (_) {} }
+          if (target === "clash") {
+            const pm = text.match(/(?:^|\n)proxies:\n([\s\S]*?)(?:\n[a-z][a-z0-9-]*:|$)/);
+            nodes = pm ? (pm[1].match(/^\s+- name:/gm) || []).length : (text.match(/^\s+- name:/gm) || []).length;
+          } else if (target === "singbox") { try { const j = JSON.parse(text); nodes = (j.outbounds || []).filter((o) => !["selector", "urltest", "direct", "block", "dns"].includes(o.type)).length; } catch (_) {} }
           else nodes = (text.match(/^(vless|vmess|trojan|ss|ssr|hysteria|hysteria2|tuic|anytls):\/\//gm) || []).length || 0;
           ST.convertResult = { text, target, url, nodes };
           const size = bytesLabel(new Blob([text]).size);
           const preview = text.slice(0, 900);
           const label = (CONVERT_TARGETS.find((x) => x[0] === target) || ["", target])[1];
-          if (resultBox) resultBox.innerHTML = `<div class="lan-status on"><span class="engine-dot"></span><div><b>转换成功 · ${esc(label)}${nodes ? ` · ${fmt(nodes)} 个节点` : ""} · ${size}</b><small>配置已就绪：复制、保存为文件，或把下面的转换地址填进客户端</small></div></div>
+          const cfgLabel = cfg === "list" ? "仅节点列表" : ((CONVERT_CONFIGS.find((x) => x[0] === cfg) || ["", cfg])[1]);
+          if (resultBox) resultBox.innerHTML = `<div class="lan-status on"><span class="engine-dot"></span><div><b>转换成功 · ${esc(label)} · ${esc(cfgLabel)}${nodes ? ` · ${fmt(nodes)} 个节点` : ""} · ${size}</b><small>配置已就绪：复制、保存为文件，或把下面的转换地址填进客户端</small></div></div>
             <div class="lan-url-row"><div><small>转换地址（可直接填进 Clash / sing-box 客户端的订阅）</small><code>${esc(url)}</code></div><button class="icon-btn bordered" data-action="copy" data-copy="${esc(url)}" title="复制地址">${ic("copy")}</button><button class="btn tiny" data-action="open-convert-result" data-url="${esc(url)}">浏览器打开</button></div>
             <div class="update-actions"><button class="btn small primary" data-action="copy-convert-result">${ic("copy")}复制配置</button><button class="btn small" data-action="save-convert-result">${ic("download")}保存为文件</button></div>
             <pre class="convert-preview">${esc(preview)}${text.length > preview.length ? "\n…" : ""}</pre>`;

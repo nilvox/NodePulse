@@ -146,6 +146,95 @@ fn rewrite_url_query(raw_query: &str, proxy: &str, kernel_port: u16) -> String {
     out
 }
 
+fn rewrite_github_raw(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let key = "https://raw.githubusercontent.com/";
+    while let Some(pos) = rest.find(key) {
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos + key.len()..];
+        let end = after.find(|c: char| c.is_whitespace() || c == ',' || c == '"' || c == '\'' || c == ')').unwrap_or(after.len());
+        let path = &after[..end];
+        let parts: Vec<&str> = path.splitn(4, '/').collect();
+        if parts.len() == 4 && !parts[0].is_empty() && !parts[1].is_empty() && !parts[2].is_empty() {
+            out.push_str(&format!("https://cdn.jsdelivr.net/gh/{}/{}@{}/{}", parts[0], parts[1], parts[2], parts[3]));
+        } else {
+            out.push_str(key);
+            out.push_str(path);
+        }
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn config_preset_url(val: &str) -> Option<&'static str> {
+    match val {
+        "default" => Some("https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash/config/ACL4SSR_Online.ini"),
+        "mini" => Some("https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash/config/ACL4SSR_Online_Mini.ini"),
+        "full" => Some("https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash/config/ACL4SSR_Online_Full.ini"),
+        "ad" => Some("https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash/config/ACL4SSR_Online_AdblockPlus.ini"),
+        _ => None,
+    }
+}
+
+/// Resolve `config=` presets (ACL4SSR rule templates) and optional `prefix=` node renaming.
+/// The INI is fetched by the gateway, raw.githubusercontent links are rewritten to the
+/// jsDelivr CDN (reachable here), a rename rule is appended for the node prefix, and the
+/// resulting INI is served to subconverter-ng from the loopback content store.
+fn rewrite_config_query(raw_query: &str, proxy: &str, kernel_port: u16) -> String {
+    let cfg_val = get_param(raw_query, "config");
+    let prefix = get_param(raw_query, "prefix").trim().to_string();
+    if cfg_val.trim().is_empty() && prefix.is_empty() { return raw_query.to_string(); }
+    let cp = content_port();
+    if cp == 0 { return raw_query.to_string(); }
+    let mut ini_url = if let Some(u) = config_preset_url(cfg_val.trim()) { u.to_string() }
+        else if cfg_val.starts_with("http://") || cfg_val.starts_with("https://") { cfg_val.trim().to_string() }
+        else { String::new() };
+    if ini_url.is_empty() && !prefix.is_empty() { ini_url = "builtin://minimal".to_string(); }
+    let mut new_config: Option<String> = None;
+    if !ini_url.is_empty() {
+        let cache_key = format!("ini|{}|{}", ini_url, prefix);
+        let cached = FETCH_CACHE.get().and_then(|m| m.lock().ok()).and_then(|g| g.get(&cache_key).cloned()).filter(|(t, _)| t.elapsed() < Duration::from_secs(300)).map(|(_, b)| b);
+        let ini_bytes = match cached {
+            Some(b) => Some(b),
+            None => {
+                let raw = if ini_url == "builtin://minimal" { Some(b"[custom]\n".to_vec()) } else { fetch_subscription(&ini_url, proxy, kernel_port) };
+                match raw {
+                    Some(raw) => {
+                        let mut text = rewrite_github_raw(&String::from_utf8_lossy(&raw));
+                        if !prefix.is_empty() {
+                            let safe: String = prefix.chars().filter(|c| !c.is_control() && *c != '\n' && *c != '\r').collect();
+                            let safe = safe.replace('@', "＠");
+                            text.push_str(&format!("\nrename=^(.*)$@{}\\1\n", safe));
+                        }
+                        let b = text.into_bytes();
+                        let m = FETCH_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+                        let mut g = m.lock().unwrap();
+                        if g.len() > 24 { g.clear(); }
+                        g.insert(cache_key.clone(), (Instant::now(), b.clone()));
+                        Some(b)
+                    }
+                    None => None,
+                }
+            }
+        };
+        if let Some(b) = ini_bytes {
+            let id = store_content(b);
+            new_config = Some(format!("http://127.0.0.1:{}/c/{}", cp, id));
+        }
+    }
+    let strip_keys = ["config=", "prefix="];
+    let others: Vec<&str> = raw_query.split('&').filter(|kv| !kv.is_empty() && !strip_keys.iter().any(|k| kv.starts_with(k))).collect();
+    let mut out = others.join("&");
+    if let Some(nc) = new_config {
+        if !out.is_empty() { out.push('&'); }
+        out.push_str("config=");
+        out.push_str(&pct_encode(&nc));
+    }
+    out
+}
+
 pub fn start(public_port: u16, ng_port: u16, token: &str, sub_proxy: &str, kernel_port: u16) -> Result<u16, String> {
     stop();
     let gw = gateway_port(public_port);
@@ -224,7 +313,7 @@ fn handle(mut stream: TcpStream) -> std::io::Result<()> {
         respond(&mut stream, "404 Not Found", "text/plain; charset=utf-8", "NodePulse 双引擎网关：请使用 /sub，或访问 ng 面板端口。".as_bytes()); return Ok(());
     }
     if get_token_end(query) != token { respond(&mut stream, "401 Unauthorized", "application/json; charset=utf-8", br#"{"error":"invalid or missing token"}"#); return Ok(()); }
-    let base_query = rewrite_url_query(&strip_token(query), &proxy, kport);
+    let base_query = rewrite_config_query(&rewrite_url_query(&strip_token(query), &proxy, kport), &proxy, kport);
     let q_ng = format!("{}&token={}", base_query, token);
     let q_ext = base_query;
     let prefer_ext = choose_ex(&strip_token(query));
