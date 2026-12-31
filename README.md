@@ -50,7 +50,7 @@
 
 ## 功能特性
 
-- **订阅拉取代理**：拉取订阅时可走本地代理。在「设置 → 测速与下载地址 → 订阅拉取代理」中：留空=自动（系统代理 → 本机内核端口 → 127.0.0.1:7890 → GitHub Pages 自动回退 jsDelivr CDN 镜像 → 直连），填 `direct` 强制直连，或填代理地址如 `http://127.0.0.1:7890`（支持 HTTP/CONNECT 代理）。
+- **订阅拉取遵循系统代理**：拉取订阅时自动读取 Windows 系统代理（HKCU Internet Settings 的 ProxyEnable/ProxyServer）与环境变量 HTTPS_PROXY / ALL_PROXY；系统代理开启时走代理，未开启时直连，表现与浏览器一致，无需手动填写代理。针对 GitHub Pages 订阅源，在无可用系统代理时会自动回退 jsDelivr CDN 镜像加速。
 - **订阅导入与解析**：支持 URI 列表、Base64 订阅、Clash YAML、sing-box JSON；支持 URL 导入、文本粘贴、本地文件/拖放导入，自动去重、识别协议与国家/地区。
 - **节点管理与测速**：延迟测试（TCP / TLS / HTTP / QUIC / UDP）、下载测速（经代理）、收藏、搜索/筛选/排序、批量重命名、批量清理失败或低速节点；节点列表采用虚拟滚动，可流畅处理万级节点。
 - **多格式导出**：URI 列表、Base64、Clash（精简规则 / 完整 ACL4SSR）、sing-box TUN、sing-box Mixed。

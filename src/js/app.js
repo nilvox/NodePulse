@@ -571,7 +571,6 @@ function renderSettings() {
             <div class="setting-head"><div class="setting-icon">${ic("download")}</div><div><h3>测速与下载地址</h3><p>下载测速按设定并发数同时进行，结果写回卡片「峰值速度」。</p></div></div>
             ${settingRow("HTTP 延迟测试地址", `当前：${s.effectiveTestUrl || s.testUrl || "内置 Cloudflare generate_204"}`, `<button class="btn small" data-action="open-url-modal" data-kind="test">${ic("edit")}修改地址</button>`)}
             ${settingRow("下载测速地址", `当前：${s.speedTestUrl}`, `<button class="btn small" data-action="open-url-modal" data-kind="speed">${ic("edit")}修改地址</button>`)}
-            ${settingRow("订阅拉取代理", "拉取订阅时使用的代理：留空=自动（系统代理 → 本机内核端口 → 127.0.0.1:7890 → 直连）；填 direct 强制直连；也可填 http://127.0.0.1:7890。", `<input class="proxy-input" type="text" data-setting="subProxy" value="${esc(s.subProxy || "")}" placeholder="留空=自动，如 http://127.0.0.1:7890" spellcheck="false">`)}
             ${settingRow("下载测速超时", "范围 3000–60000 毫秒，默认 15000。", `<input class="num" type="number" min="3000" max="60000" step="1000" data-setting="speedTimeout" value="${s.speedTestTimeoutMs}"><span class="unit">ms</span>`)}
             ${settingRow("下载测速并发", "同时测速的节点数量，范围 1–20，默认 5；每个并发使用独立内核端口（20 并发约多占 1GB 内存）。", `<input class="num" type="number" min="1" max="20" step="1" data-setting="speedConcurrency" value="${s.speedConcurrency || 5}"><span class="unit">个</span>`)}
             ${settingRow("低速阈值", "低于该峰值速度的节点会被「移除低速节点」清理。", `<input class="num" type="number" min="0" max="1000" step="0.1" data-setting="lowSpeed" value="${s.lowSpeedMBps}"><span class="unit">MB/s</span>`)}
@@ -2098,7 +2097,6 @@ async function onSettingChange(el) {
     else if (key === "speedConcurrency") await call("set_speed_concurrency", { value: Number(value) });
     else if (key === "lowSpeed") await call("set_low_speed", { value: Number(value) });
     else if (key === "theme") await call("set_theme", { value });
-    else if (key === "subProxy") await call("set_sub_proxy", { value: String(value).trim() });
     scheduleRefresh(false, 30);
   } catch (_) {
     scheduleRefresh(false, 30);
