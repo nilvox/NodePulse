@@ -2,9 +2,9 @@
 
 > 轻量、现代的 Windows 桌面代理节点管理工具：订阅导入与测速、多协议内核推送、局域网订阅分享、双引擎订阅转换。基于 Tauri 2 + Rust 构建，界面为原生前端。
 
-当前版本：**v0.7.5**　平台：Windows 10/11 x64（WebView2）
+当前版本：**v0.7.6**　平台：Windows 10/11 x64（WebView2）
 
-[![Release](https://img.shields.io/badge/release-v0.7.5-blue)](https://github.com/nilvox/NodePulse/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.7.6-blue)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Built with Tauri](https://img.shields.io/badge/Tauri-2-24C8DB)](https://tauri.app/)
 
@@ -27,8 +27,8 @@
 
 | 包 | 说明 |
 | --- | --- |
-| `NodePulse_0.7.5_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
-| `NodePulse-0.7.5-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
+| `NodePulse_0.7.6_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
+| `NodePulse-0.7.6-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
 
 > 便携包已包含运行所需的协议内核、转换引擎、文档与自检清单，不包含任何用户数据、订阅或节点。
 
@@ -50,7 +50,7 @@
 
 ## 功能特性
 
-- **订阅拉取代理**：拉取订阅时可走本地代理。在「设置 → 测速与下载地址 → 订阅拉取代理」中：留空=自动（系统代理 → 本机内核端口 → 127.0.0.1:7890 → 直连），填 `direct` 强制直连，或填代理地址如 `http://127.0.0.1:7890`（支持 HTTP/CONNECT 代理）。
+- **订阅拉取代理**：拉取订阅时可走本地代理。在「设置 → 测速与下载地址 → 订阅拉取代理」中：留空=自动（系统代理 → 本机内核端口 → 127.0.0.1:7890 → GitHub Pages 自动回退 jsDelivr CDN 镜像 → 直连），填 `direct` 强制直连，或填代理地址如 `http://127.0.0.1:7890`（支持 HTTP/CONNECT 代理）。
 - **订阅导入与解析**：支持 URI 列表、Base64 订阅、Clash YAML、sing-box JSON；支持 URL 导入、文本粘贴、本地文件/拖放导入，自动去重、识别协议与国家/地区。
 - **节点管理与测速**：延迟测试（TCP / TLS / HTTP / QUIC / UDP）、下载测速（经代理）、收藏、搜索/筛选/排序、批量重命名、批量清理失败或低速节点；节点列表采用虚拟滚动，可流畅处理万级节点。
 - **多格式导出**：URI 列表、Base64、Clash（精简规则 / 完整 ACL4SSR）、sing-box TUN、sing-box Mixed。
@@ -183,7 +183,7 @@ npm run build
 构建产物位于：
 
 - `src-tauri/target/release/nodepulse.exe`
-- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.5_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.6_x64-setup.exe`
 
 > 仓库中不包含体积较大的第三方内核二进制，构建前请从 Release 便携包中提取 `resources/` 目录，或从各上游项目获取对应版本。模块版本以 `src-tauri/src/modules.rs` 为准。
 

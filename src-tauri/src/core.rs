@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
-pub const APP_VERSION: &str = "0.7.5";
+pub const APP_VERSION: &str = "0.7.6";
 pub const DEFAULT_UPDATE_REPO: &str = "nilvox/NodePulse";
 pub const DEFAULT_CONVERT_PORT: u16 = 25500;
 pub const DEFAULT_TEST_URL: &str = "https://cp.cloudflare.com/generate_204";
@@ -627,41 +627,66 @@ fn fetch_once(url: &str, timeout_ms: u64, proxy: Option<&str>) -> Result<String,
     Ok(parser::decode_subscription_bytes(&bytes))
 }
 
+fn github_pages_mirrors(url: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(u) = url::Url::parse(url) else { return out; };
+    let host = u.host_str().unwrap_or("").to_lowercase();
+    let Some(user) = host.strip_suffix(".github.io") else { return out; };
+    if user.is_empty() { return out; }
+    let segs: Vec<String> = u.path_segments().map(|s| s.filter(|x| !x.is_empty()).map(|x| x.to_string()).collect()).unwrap_or_default();
+    if segs.len() < 2 { return out; }
+    let repo = &segs[0];
+    let rest = segs[1..].join("/");
+    let query = u.query().map(|q| format!("?{q}")).unwrap_or_default();
+    for branch in ["main", "master"] {
+        out.push(format!("https://cdn.jsdelivr.net/gh/{user}/{repo}@{branch}/{rest}{query}"));
+        out.push(format!("https://cdn.jsdelivr.net/gh/{user}/{repo}@{branch}/dist/{rest}{query}"));
+    }
+    out
+}
+
 /// 拉取订阅文本。
-/// proxy_setting 为空 / "auto"：依次尝试系统代理（环境变量 + Windows 系统代理）、本地内核端口、127.0.0.1:7890，最后直连；
+/// proxy_setting 为空 / "auto"：依次尝试系统代理（环境变量 + Windows 系统代理）、本地内核端口、127.0.0.1:7890；
+/// 对 GitHub Pages 地址自动追加 jsDelivr CDN 镜像（main/master，路径原样及 dist/ 前缀）；最后尝试直连。
 /// "direct" / "off"：强制直连；其他值：作为 HTTP 代理地址使用（如 http://127.0.0.1:7890）。
 pub fn fetch_text(url: &str, timeout_ms: u64, proxy_setting: &str, kernel_port: u16) -> Result<String, String> {
     let setting = proxy_setting.trim();
     let low = setting.to_lowercase();
-    let attempts: Vec<Option<String>> = if setting.is_empty() || low == "auto" {
-        let mut v: Vec<Option<String>> = Vec::new();
-        let mut seen: Vec<String> = Vec::new();
-        let mut pushp = |p: Option<String>, v: &mut Vec<Option<String>>, seen: &mut Vec<String>| {
-            if let Some(x) = p { if !seen.contains(&x) { seen.push(x.clone()); v.push(Some(x)); } }
-        };
-        pushp(system_proxy_from_env(), &mut v, &mut seen);
-        pushp(system_proxy_from_registry(), &mut v, &mut seen);
-        pushp(Some(format!("http://127.0.0.1:{}", kernel_port)), &mut v, &mut seen);
-        pushp(Some("http://127.0.0.1:7890".to_string()), &mut v, &mut seen);
-        v.push(None);
-        v
+    let mut last_err = String::new();
+    if setting.is_empty() || low == "auto" {
+        let mut proxies: Vec<String> = Vec::new();
+        let mut pushp = |p: Option<String>, v: &mut Vec<String>| { if let Some(x) = p { if !v.contains(&x) { v.push(x); } } };
+        pushp(system_proxy_from_env(), &mut proxies);
+        pushp(system_proxy_from_registry(), &mut proxies);
+        pushp(Some(format!("http://127.0.0.1:{}", kernel_port)), &mut proxies);
+        pushp(Some("http://127.0.0.1:7890".to_string()), &mut proxies);
+        for p in &proxies {
+            match fetch_once(url, timeout_ms.min(20000), Some(p)) {
+                Ok(x) => return Ok(x),
+                Err(e) => last_err = format!("{} [{}]", e, p),
+            }
+        }
+        for m in github_pages_mirrors(url) {
+            match fetch_once(&m, timeout_ms, None) {
+                Ok(x) => return Ok(x),
+                Err(e) => last_err = format!("{} [{}]", e, m),
+            }
+        }
+        match fetch_once(url, timeout_ms, None) {
+            Ok(x) => Ok(x),
+            Err(e) => Err(format!("{} [直连]；已尝试 {} 条代理路径与 CDN 镜像。可在「设置 → 测速与下载地址 → 订阅拉取代理」中填写本地代理地址（例如 http://127.0.0.1:7890）", e, proxies.len())),
+        }
     } else if low == "direct" || low == "off" || low == "直连" {
-        vec![None]
+        fetch_once(url, timeout_ms, None)
     } else {
         match normalize_proxy(setting) {
-            Some(p) => vec![Some(p)],
-            None => return Err("订阅拉取代理格式不正确，请填写如 http://127.0.0.1:7890，或留空使用自动模式".into()),
-        }
-    };
-    let mut last_err = String::new();
-    for p in &attempts {
-        let t = if p.is_some() { timeout_ms.min(20000) } else { timeout_ms };
-        match fetch_once(url, t, p.as_deref()) {
-            Ok(x) => return Ok(x),
-            Err(e) => { last_err = format!("{} [{}]", e, p.as_deref().unwrap_or("直连")); }
+            Some(p) => match fetch_once(url, timeout_ms, Some(&p)) {
+                Ok(x) => Ok(x),
+                Err(e) => Err(format!("{} [{}]；可在「设置 → 测速与下载地址 → 订阅拉取代理」中检查代理地址或改为留空自动", e, p)),
+            },
+            None => Err("订阅拉取代理格式不正确，请填写如 http://127.0.0.1:7890，或留空使用自动模式".into()),
         }
     }
-    Err(format!("{}；已尝试 {} 条拉取路径。可在「设置 → 订阅拉取代理」中填写本地代理地址（例如 http://127.0.0.1:7890）", last_err, attempts.len()))
 }
 pub fn http_builder(timeout: Duration) -> ureq::AgentBuilder {
     let b = ureq::AgentBuilder::new().timeout(timeout);
