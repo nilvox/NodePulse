@@ -38,51 +38,15 @@
 
 以下截图均来自带有**合成演示数据**的独立测试数据目录（保留地址段 `203.0.113.0/24`、演示域名 `demo.example.com` 与随机演示令牌），不包含任何真实订阅、节点或用户凭据。
 
-### 总览
-
-![总览](docs/screenshots/01-home.png)
-
-### 节点管理
-
-![节点管理](docs/screenshots/02-nodes.png)
-
-### 节点详情
-
-![节点详情](docs/screenshots/03-node-detail.png)
-
-### 订阅管理
-
-![订阅管理](docs/screenshots/04-subscriptions.png)
-
-### 添加订阅 / 导入节点
-
-![添加订阅](docs/screenshots/05-import.png)
-
-### 导出订阅
-
-![导出订阅](docs/screenshots/06-export.png)
-
-### 局域网分享（局域网订阅）
-
-![局域网分享](docs/screenshots/07-lan-share.png)
-
-### 设置：HTTP 延迟测试地址与下载测速地址
-
-![测速与下载地址](docs/screenshots/08-settings-urls.png)
-
-### 设置：局域网转换订阅（双引擎网关）
-
-![局域网转换订阅](docs/screenshots/09-settings-convert.png)
-
-### 设置：模块管理
-
-![模块管理](docs/screenshots/10-settings-modules.png)
-
-### 设置：测试与分享总览
-
-![设置总览](docs/screenshots/11-settings-general.png)
-
----
+| 总览 | 节点管理 | 节点详情 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/01-home.png" width="100%" alt="总览"> | <img src="docs/screenshots/02-nodes.png" width="100%" alt="节点管理"> | <img src="docs/screenshots/03-node-detail.png" width="100%" alt="节点详情"> |
+| **订阅管理** | **添加订阅 / 导入节点** | **导出订阅** |
+| <img src="docs/screenshots/04-subscriptions.png" width="100%" alt="订阅管理"> | <img src="docs/screenshots/05-import.png" width="100%" alt="添加订阅"> | <img src="docs/screenshots/06-export.png" width="100%" alt="导出订阅"> |
+| **局域网分享（局域网订阅）** | **HTTP 延迟 / 下载测速地址** | **局域网转换订阅（双引擎网关）** |
+| <img src="docs/screenshots/07-lan-share.png" width="100%" alt="局域网分享"> | <img src="docs/screenshots/08-settings-urls.png" width="100%" alt="测速与下载地址"> | <img src="docs/screenshots/09-settings-convert.png" width="100%" alt="局域网转换订阅"> |
+| **模块管理** | **设置总览** | |
+| <img src="docs/screenshots/10-settings-modules.png" width="100%" alt="模块管理"> | <img src="docs/screenshots/11-settings-general.png" width="100%" alt="设置总览"> | |
 
 ## 功能特性
 
