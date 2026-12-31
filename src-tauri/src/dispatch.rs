@@ -299,11 +299,11 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
         "delete_sub" => { let id = vstr(a,"id"); let sub_name = core.subs().iter().find(|s| vstr(s,"id") == id).map(|s| vstr(s,"name")).ok_or_else(|| "订阅不存在".to_string())?; let before = core.nodes().len(); let removed_ids: HashSet<String> = core.nodes().iter().filter(|n| vstr(n,"subscriptionId") == id).map(|n| vstr(n,"id")).collect(); core.subs_mut().retain(|s| vstr(s,"id") != id); core.nodes_mut().retain(|n| vstr(n,"subscriptionId") != id); let removed = before - core.nodes().len(); for rid in &removed_ids { core.selected.remove(rid); } if core.filters.sub_id.as_deref() == Some(id.as_str()) { core.filters.sub_id = None; } core.save(); core.notify(&format!("已删除订阅「{}」及 {} 个节点", sub_name, removed), "info"); Ok(json!({"removedNodes": removed})) }
         "dedupe_sub" => { let id = vstr(a,"id"); let mut seen = HashSet::new(); let mut remove = HashSet::new(); for n in core.nodes().iter().filter(|n| vstr(n,"subscriptionId") == id) { if !seen.insert(Core::signature(n)) { remove.insert(vstr(n,"id")); } } let cnt = remove.len(); core.nodes_mut().retain(|n| !remove.contains(&vstr(n,"id"))); core.selected.retain(|x| !remove.contains(x)); core.save(); core.notify(&format!("已移除 {} 个重复节点", cnt), "success"); Ok(json!({"removed": cnt})) }
         "dedupe_all" => { let mut seen = HashSet::new(); let mut remove = HashSet::new(); for n in core.nodes() { if !seen.insert(Core::signature(n)) { remove.insert(vstr(n,"id")); } } let cnt = remove.len(); core.nodes_mut().retain(|n| !remove.contains(&vstr(n,"id"))); core.selected.retain(|x| !remove.contains(x)); core.save(); core.notify(&format!("已移除 {} 个重复节点", cnt), if cnt>0{"success"}else{"info"}); Ok(json!({"removed": cnt})) }
-        "remove_low_speed" => { let threshold = { let mut th = vnum(a,"threshold", -1.0); if th < 0.0 { th = vnum(core.settings(),"lowSpeedMBps",0.5); } th }; let remove: HashSet<String> = core.nodes().iter().filter(|n| vstr(n,"status") == "alive" && n.get("speedMBps").and_then(|x| x.as_f64()).map(|s| s < threshold).unwrap_or(false)).map(|n| vstr(n,"id")).collect(); let cnt = remove.len(); core.nodes_mut().retain(|n| !remove.contains(&vstr(n,"id"))); core.selected.retain(|x| !remove.contains(x)); core.save(); core.notify(&format!("已移除 {} 个低速节点", cnt), if cnt>0{"success"}else{"info"}); Ok(json!({"removed": cnt})) }
+        "remove_low_speed" => { let threshold = { let mut th = vnum(a,"threshold", -1.0); if th < 0.0 { th = vnum(core.settings(),"lowSpeedMBps",0.5); } th }; let remove: HashSet<String> = core.nodes().iter().filter(|n| vstr(n,"status") == "alive" && (!vstr(n,"speedError").is_empty() || n.get("speedMBps").and_then(|x| x.as_f64()).map(|s| s < threshold).unwrap_or(false))).map(|n| vstr(n,"id")).collect(); let cnt = remove.len(); core.nodes_mut().retain(|n| !remove.contains(&vstr(n,"id"))); core.selected.retain(|x| !remove.contains(x)); core.save(); core.notify(&format!("已移除 {} 个低速/测速失败节点", cnt), if cnt>0{"success"}else{"info"}); Ok(json!({"removed": cnt})) }
         "save_config" => { core.save(); Ok(json!(true)) }
         "set_update_repo" => { let v = vstr(a,"value").trim().trim_matches('"').to_string(); if v.is_empty() { return Err("仓库地址不能为空".into()); } core.settings_mut()["updateRepo"] = json!(v); core.save(); core.emit_change(); Ok(json!({"updateRepo": v})) }
         "set_kernel_port" => { let p = clamp(vnum(a,"value",7890.0), 1024.0, 65535.0) as i64; core.settings_mut()["kernelPort"] = json!(p); core.save(); core.emit_change(); Ok(json!({"kernelPort": p})) }
-        "delete_failed" => { let visible_only = a.get("visibleOnly").map(|v| !(v == &Value::Bool(false) || v.as_str() == Some("false"))).unwrap_or(true); let sub_id = vstr(a,"subId"); let vis: HashSet<String> = if visible_only { core.visible_nodes().iter().map(|n| vstr(n,"id")).collect() } else { HashSet::new() }; let remove: HashSet<String> = core.nodes().iter().filter(|n| vstr(n,"status") == "failed" && (!visible_only || vis.contains(&vstr(n,"id"))) && (sub_id.is_empty() || vstr(n,"subscriptionId") == sub_id)).map(|n| vstr(n,"id")).collect(); let cnt = remove.len(); core.nodes_mut().retain(|n| !remove.contains(&vstr(n,"id"))); core.selected.retain(|x| !remove.contains(x)); core.save(); core.notify(&format!("已删除 {} 个失败节点", cnt), "info"); Ok(json!({"removed": cnt})) }
+        "delete_failed" => { let visible_only = a.get("visibleOnly").map(|v| !(v == &Value::Bool(false) || v.as_str() == Some("false"))).unwrap_or(true); let sub_id = vstr(a,"subId"); let vis: HashSet<String> = if visible_only { core.visible_nodes().iter().map(|n| vstr(n,"id")).collect() } else { HashSet::new() }; let remove: HashSet<String> = core.nodes().iter().filter(|n| (vstr(n,"status") == "failed" || !vstr(n,"speedError").is_empty()) && (!visible_only || vis.contains(&vstr(n,"id"))) && (sub_id.is_empty() || vstr(n,"subscriptionId") == sub_id)).map(|n| vstr(n,"id")).collect(); let cnt = remove.len(); core.nodes_mut().retain(|n| !remove.contains(&vstr(n,"id"))); core.selected.retain(|x| !remove.contains(x)); core.save(); core.notify(&format!("已删除 {} 个失败节点", cnt), "info"); Ok(json!({"removed": cnt})) }
         "delete_nodes" => { let ids: HashSet<String> = { let raw = a.get("ids").cloned().unwrap_or_else(|| a.get("id").cloned().unwrap_or(Value::Null)); id_list(&raw).into_iter().collect() }; let cnt = core.nodes().iter().filter(|n| ids.contains(&vstr(n,"id"))).count(); core.nodes_mut().retain(|n| !ids.contains(&vstr(n,"id"))); core.selected.retain(|x| !ids.contains(x)); core.save(); core.notify(&format!("已删除 {} 个节点", cnt), "info"); Ok(json!({"removed": cnt})) }
         "delete_selected" => { let ids: HashSet<String> = core.selected.iter().cloned().collect(); let cnt = core.nodes().iter().filter(|n| ids.contains(&vstr(n,"id"))).count(); core.nodes_mut().retain(|n| !ids.contains(&vstr(n,"id"))); core.selected.clear(); core.save(); core.notify(&format!("已删除 {} 个节点", cnt), "info"); Ok(json!({"removed": cnt})) }
         "get_selection" => Ok(json!({"ids": core.selected.iter().cloned().collect::<Vec<_>>(), "count": core.selected.len()})),
@@ -508,6 +508,9 @@ fn start_speed(state: &Arc<Mutex<Core>>, kind: &str, id: Option<String>) -> R<Va
         (targets, url, timeout_ms, concurrency)
     };
     let total = targets.len();
+    let auto_remove = { let core = state.lock().unwrap(); vbool(core.settings(),"autoRemoveFailed",true) };
+    let batch = kind == "selected";
+    let target_ids: HashSet<String> = targets.iter().map(|n| vstr(n,"id")).collect();
     let workers = concurrency.max(1).min(total);
     let st = state.clone();
     thread::spawn(move || {
@@ -564,9 +567,17 @@ fn start_speed(state: &Arc<Mutex<Core>>, kind: &str, id: Option<String>) -> R<Va
         for h in handles { let _ = h.join(); }
         let cancelled = cancel.load(Ordering::SeqCst);
         let mut core = st.lock().unwrap();
+        let mut removed_count = 0i64;
+        if !cancelled && auto_remove && batch {
+            // 仅移除此批次中实际测速失败的节点；单节点测速和取消的批次不删除。
+            let failed: HashSet<String> = core.nodes().iter().filter(|n| target_ids.contains(&vstr(n,"id")) && !vstr(n,"speedError").is_empty()).map(|n| vstr(n,"id")).collect();
+            removed_count = failed.len() as i64;
+            if removed_count > 0 { core.nodes_mut().retain(|n| !failed.contains(&vstr(n,"id"))); core.selected.retain(|x| !failed.contains(x)); }
+        }
         let (ok_cnt, fail_cnt) = core.speed_progress.as_ref().map(|p| (vnum(p,"ok",0.0) as i64, vnum(p,"failed",0.0) as i64)).unwrap_or((0,0));
         core.speed_running.store(false, Ordering::SeqCst); core.speed_cancel.store(false, Ordering::SeqCst); core.speed_progress = None; core.save();
-        let msg = if cancelled { "已取消下载测速".to_string() } else { format!("下载测速完成：{} 成功{}（并发 {}）", ok_cnt, if fail_cnt > 0 { format!("，{} 失败", fail_cnt) } else { String::new() }, workers) };
+        let removed_msg = if removed_count > 0 { format!("，自动移除 {} 个测速失败节点", removed_count) } else { String::new() };
+        let msg = if cancelled { "已取消下载测速".to_string() } else { format!("下载测速完成：{} 成功{}（并发 {}）{}", ok_cnt, if fail_cnt > 0 { format!("，{} 失败", fail_cnt) } else { String::new() }, workers, removed_msg) };
         core.notify(&msg, if ok_cnt > 0 { "success" } else { "warning" }); core.emit_speed(); core.emit_change();
     });
     Ok(json!({"started": true, "count": total, "concurrency": workers}))

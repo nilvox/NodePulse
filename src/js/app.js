@@ -557,7 +557,7 @@ function renderSettings() {
             <div class="setting-head"><div class="setting-icon">${ic("shield")}</div><div><h3>自动化与显示</h3><p>让列表和测试结果更符合你的使用习惯。</p></div></div>
             ${settingRow("导入/刷新自动去重节点", "默认开启：按协议、地址、端口、凭据与路径签名去重，避免重复节点进入列表。", switchButton(s.dedupeOnImport !== false, "toggle-setting", "dedupeOnImport", "导入/刷新自动去重节点"))}
             ${settingRow("只显示启用订阅的节点", "关闭后，停用订阅的节点也会出现在列表和「测试全部」中。", switchButton(s.onlyEnabledSubs, "toggle-setting", "onlyEnabledSubs", "只显示启用订阅的节点"))}
-            ${settingRow("测完自动删除不可用节点", "批量测试结束后移除失败节点；单个节点测试和手动取消的测试不会删除。", switchButton(s.autoRemoveFailed, "toggle-setting", "autoRemoveFailed", "测完自动删除不可用节点"))}
+            ${settingRow("测完自动删除不可用节点", "批量测试结束后移除失败节点（含下载测速失败）；单个节点测试和手动取消的测试不会删除。", switchButton(s.autoRemoveFailed, "toggle-setting", "autoRemoveFailed", "测完自动删除不可用节点"))}
             ${settingRow("自动解析国家/地区", "测试完成后识别 IP 归属地，用于国旗和按国家重命名。", switchButton(s.resolveCountries, "toggle-setting", "resolveCountries", "自动解析国家/地区"))}
             ${settingRow("外观", "跟随系统，或固定浅色 / 深色主题。", `<select data-setting="theme">${[
               ["system", "跟随系统"],
@@ -1294,7 +1294,7 @@ function openMoreMenu(el) {
     { divider: true },
     { label: "移除重复节点", icon: "copy", action: "ask-dedupe-all" },
     { label: "移除当前列表失败节点", icon: "trash", action: "ask-delete-failed" },
-    { label: "移除低速节点", icon: "zap", action: "ask-remove-low-speed" },
+    { label: "移除低速/测速失败节点", icon: "zap", action: "ask-remove-low-speed" },
     { divider: true },
     { label: "推送选中 / 当前列表到内核", icon: "shield", action: "push-kernel" },
     { label: "清空测试结果", icon: "refresh", action: "ask-clear-results" },
@@ -2042,7 +2042,7 @@ async function handleAction(action, el, event) {
       case "ask-remove-low-speed":
         openConfirm({
           title: "移除低速节点",
-          message: `将移除峰值速度低于 ${ST.S.settings.lowSpeedMBps} MB/s 的已测速节点，未测速节点会保留。此操作不可恢复。`,
+          message: `将移除峰值速度低于 ${ST.S.settings.lowSpeedMBps} MB/s 或测速失败的已测速节点，未测速节点会保留。此操作不可恢复。`,
           confirmLabel: "移除低速节点",
           danger: true,
           onConfirm: async () => {
