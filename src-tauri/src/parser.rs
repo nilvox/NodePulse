@@ -1,0 +1,266 @@
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use percent_encoding::percent_decode_str;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use url::Url;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ParsedNode {
+    pub name: String,
+    pub protocol: String,
+    pub host: String,
+    pub port: u16,
+    pub tls: bool,
+    pub sni: Option<String>,
+    pub raw_uri: Option<String>,
+    pub raw_clash: Option<Value>,
+    pub raw_outbound: Option<Value>,
+    pub params: Value,
+}
+
+pub struct ParseResult {
+    pub format: String,
+    pub nodes: Vec<ParsedNode>,
+    pub skipped: usize,
+    pub warnings: Vec<String>,
+    pub error: Option<String>,
+}
+
+fn dec(s: &str) -> String {
+    percent_decode_str(s).decode_utf8_lossy().to_string()
+}
+fn arg(parts: &[&str], i: usize) -> String {
+    parts.get(i).map(|s| s.to_string()).unwrap_or_default()
+}
+fn qget(u: &Url, k: &str) -> String {
+    u.query_pairs().find(|(a, _)| a == k).map(|(_, b)| b.to_string()).unwrap_or_default()
+}
+fn params_from_query(u: &Url) -> Map<String, Value> {
+    let mut m = Map::new();
+    for (k, v) in u.query_pairs() {
+        m.insert(k.to_string(), Value::String(v.to_string()));
+    }
+    m
+}
+fn host_port(u: &Url, default_port: u16) -> Option<(String, u16)> {
+    let h = u.host_str()?.trim_matches(|c| c == '[' || c == ']').to_string();
+    Some((h, u.port().unwrap_or(default_port)))
+}
+fn proto_label(p: &str) -> &'static str {
+    match p {
+        "ss" => "Shadowsocks",
+        "ssr" => "ShadowsocksR",
+        "vmess" => "VMess",
+        "vless" => "VLESS",
+        "trojan" => "Trojan",
+        "hysteria" => "Hysteria",
+        "hysteria2" => "Hysteria2",
+        "tuic" => "TUIC",
+        "anytls" => "AnyTLS",
+        "socks5" => "SOCKS5",
+        "http" => "HTTP",
+        "wireguard" => "WireGuard",
+        _ => "未知",
+    }
+}
+pub fn protocol_label(p: &str) -> String {
+    let low = p.to_lowercase();
+    let label = proto_label(&low);
+    if label == "未知" { p.to_uppercase() } else { label.to_string() }
+}
+
+fn parse_vmess(raw: &str) -> Option<ParsedNode> {
+    let body = raw.trim().strip_prefix("vmess://")?;
+    let decoded = B64.decode(body.split('#').next().unwrap_or(body)).ok()?;
+    let v: Value = serde_json::from_slice(&decoded).ok()?;
+    let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let host = s("add");
+    let port: u16 = s("port").parse().ok()?;
+    if host.is_empty() || port == 0 { return None; }
+    let mut p = Map::new();
+    for k in ["id","aid","scy","net","type","host","path","tls","sni","alpn","fp","encryption"] {
+        if let Some(x) = v.get(k) { p.insert(k.to_string(), x.clone()); }
+    }
+    let tls = matches!(s("tls").as_str(), "tls" | "reality");
+    Some(ParsedNode {
+        name: { let n = s("ps"); if n.is_empty() { format!("{}:{}", host, port) } else { n } },
+        protocol: "vmess".into(), host, port, tls,
+        sni: { let x = s("sni"); if x.is_empty() { None } else { Some(x) } },
+        raw_uri: Some(raw.to_string()), raw_clash: None, raw_outbound: None,
+        params: Value::Object(p),
+    })
+}
+
+fn parse_ss(raw: &str) -> Option<ParsedNode> {
+    let body = raw.trim().strip_prefix("ss://")?;
+    let (main, frag) = body.split_once('#').map(|(a,b)|(a,Some(dec(b)))).unwrap_or((body,None));
+    let main = main.split('?').next().unwrap_or(main).trim_end_matches('/');
+    let (userinfo, hp) = main.rsplit_once('@')?;
+    let hostport = hp.trim_end_matches('/');
+    let (host, port_s) = if hostport.starts_with('[') {
+        let end = hostport.find(']')?;
+        (hostport[1..end].to_string(), hostport[end+2..].to_string())
+    } else {
+        hostport.rsplit_once(':').map(|(h,p)|(h.to_string(),p.to_string()))?
+    };
+    let port: u16 = port_s.parse().ok()?;
+    let ui = dec(userinfo);
+    let ui = if ui.contains(':') { ui } else { String::from_utf8(B64.decode(userinfo.trim_end_matches('/')).ok()?).ok()? };
+    let (method, password) = ui.split_once(':')?;
+    let mut p = Map::new();
+    p.insert("method".into(), json!(method)); p.insert("password".into(), json!(password));
+    Some(ParsedNode {
+        name: frag.filter(|x| !x.is_empty()).unwrap_or_else(|| format!("{}:{}", host, port)),
+        protocol: "ss".into(), host, port, tls: false, sni: None,
+        raw_uri: Some(raw.to_string()), raw_clash: None, raw_outbound: None, params: Value::Object(p),
+    })
+}
+
+fn parse_url_node(raw: &str, scheme: &str) -> Option<ParsedNode> {
+    let u = Url::parse(raw).ok()?;
+    let (host, port) = host_port(&u, match scheme { "vless"|"trojan"|"anytls" => 443, "hysteria2"|"hysteria" => 443, _ => 0 })?;
+    if host.is_empty() || port == 0 { return None; }
+    let mut p = params_from_query(&u);
+    let username = dec(u.username());
+    let password = dec(u.password().unwrap_or(""));
+    match scheme {
+        "vless" => { if !username.is_empty() { p.insert("uuid".into(), json!(username)); } }
+        "trojan" | "anytls" => { p.insert("password".into(), json!(if password.is_empty() { username } else { password })); }
+        "hysteria2" | "hysteria" => {
+            let auth = if password.is_empty() { username } else { format!("{}:{}", username, password) };
+            p.insert("password".into(), json!(auth));
+            p.insert("sni".into(), json!(qget(&u,"sni")));
+        }
+        "tuic" => {
+            p.insert("uuid".into(), json!(username)); p.insert("password".into(), json!(password));
+        }
+        _ => {}
+    }
+    let sec = qget(&u, "security");
+    let tls = matches!(sec.as_str(), "tls" | "reality") || matches!(scheme, "trojan"|"hysteria"|"hysteria2"|"tuic"|"anytls");
+    let network = qget(&u, "type");
+    if matches!(network.as_str(), "ws"|"grpc"|"http"|"h2"|"tcp") { if !p.contains_key("network") { p.insert("network".into(), json!(network)); } }
+    if matches!(sec.as_str(), "tls"|"reality") && !p.contains_key("security") { p.insert("security".into(), json!(sec)); }
+    let sni = { let s = qget(&u,"sni"); if s.is_empty() { qget(&u,"peer") } else { s } };
+    let name = dec(u.fragment().unwrap_or(""));
+    let name = if name.is_empty() { format!("{}:{}", host, port) } else { name };
+    Some(ParsedNode {
+        name, protocol: scheme.into(), host, port, tls,
+        sni: if sni.is_empty() { None } else { Some(sni) },
+        raw_uri: Some(raw.to_string()), raw_clash: None, raw_outbound: None, params: Value::Object(p),
+    })
+}
+
+fn clash_proxy_to_node(v: &Value, idx: usize) -> Option<ParsedNode> {
+    let o = v.as_object()?;
+    let get = |k: &str| o.get(k).map(|x| match x { Value::String(s)=>s.clone(), _=>x.to_string() }).unwrap_or_default();
+    let typ = get("type").to_lowercase();
+    let protocol = match typ.as_str() {
+        "shadowsocks" => "ss", "hysteria2" => "hysteria2", "socks5" => "socks5",
+        "http" => "http", x => x,
+    }.to_string();
+    let host = get("server");
+    let port: u16 = get("port").parse().ok()?;
+    if host.is_empty() || port == 0 { return None; }
+    let tls = matches!(typ.as_str(), "trojan"|"hysteria2"|"hysteria"|"tuic"|"anytls")
+        || o.get("tls").and_then(|x| x.as_bool()).unwrap_or(false);
+    let sni = { let s = get("sni"); if s.is_empty() { get("servername") } else { s } };
+    let mut p = Map::new();
+    for k in ["uuid","password","cipher","auth","username","network","ws-opts","grpc-opts","reality-opts","client-fingerprint","flow","up","down","alpn"] {
+        if let Some(x) = o.get(k) { p.insert(k.to_string(), x.clone()); }
+    }
+    if !o.contains_key("network") { let n = get("network"); if !n.is_empty() { p.insert("network".into(), json!(n)); } }
+    Some(ParsedNode {
+        name: { let n = get("name"); if n.is_empty() { format!("节点 {}", idx+1) } else { n } },
+        protocol, host, port, tls, sni: if sni.is_empty() { None } else { Some(sni) },
+        raw_uri: None, raw_clash: Some(v.clone()), raw_outbound: None, params: Value::Object(p),
+    })
+}
+
+fn parse_singbox(v: &Value) -> Vec<ParsedNode> {
+    let mut out = Vec::new();
+    let list = v.get("outbounds").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+    for (i, o) in list.iter().enumerate() {
+        let typ = o.get("type").and_then(|x| x.as_str()).unwrap_or("").to_lowercase();
+        if !["vless","vmess","trojan","shadowsocks","hysteria2","tuic","anytls"].contains(&typ.as_str()) { continue; }
+        let host = o.get("server").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let port = o.get("server_port").and_then(|x| x.as_u64()).unwrap_or(0) as u16;
+        if host.is_empty() || port == 0 { continue; }
+        let protocol = if typ == "shadowsocks" { "ss" } else { &typ }.to_string();
+        let mut p = Map::new();
+        for k in ["uuid","password","method","flow","packet_encoding"] {
+            if let Some(x) = o.get(k) { p.insert(k.to_string(), x.clone()); }
+        }
+        let tls_on = o.get("tls").and_then(|t| t.get("enabled")).and_then(|x| x.as_bool()).unwrap_or(false);
+        let sni = o.get("tls").and_then(|t| t.get("server_name")).and_then(|x| x.as_str()).map(|s| s.to_string());
+        if let Some(t) = o.get("transport") { p.insert("network".into(), t.get("type").cloned().unwrap_or(json!("tcp"))); if let Some(path) = t.get("path") { p.insert("path".into(), path.clone()); } }
+        out.push(ParsedNode {
+            name: o.get("tag").and_then(|x| x.as_str()).unwrap_or(&format!("节点 {}", i+1)).to_string(),
+            protocol, host, port, tls: tls_on || typ == "trojan" || typ == "hysteria2" || typ == "tuic", sni,
+            raw_uri: None, raw_clash: None, raw_outbound: Some(o.clone()), params: Value::Object(p),
+        });
+    }
+    out
+}
+
+pub fn decode_subscription_bytes(bytes: &[u8]) -> String {
+    if let Ok(s) = std::str::from_utf8(bytes) { return s.trim_start_matches('\u{feff}').to_string(); }
+    String::from_utf8_lossy(bytes).to_string()
+}
+
+pub fn parse(text: &str) -> ParseResult {
+    let mut text = text.trim_start_matches('\u{feff}').trim().to_string();
+    if text.is_empty() {
+        return ParseResult { format: "unknown".into(), nodes: vec![], skipped: 0, warnings: vec![], error: Some("内容为空".into()) };
+    }
+    let mut format = "uri".to_string();
+    // A base64 subscription is one long token without a scheme or YAML.
+    if !text.contains("://") && !text.contains("proxies:") {
+        let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        if compact.len() > 16 {
+            if let Ok(decoded) = B64.decode(&compact).or_else(|_| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&compact)) {
+                if let Ok(s) = String::from_utf8(decoded) { if s.contains("://") { text = s; format = "base64".to_string(); } }
+            }
+        }
+    }
+    let mut nodes = Vec::new();
+    let mut skipped = 0usize;
+    if text.contains("proxies:") {
+        format = "clash".to_string();
+        match serde_yaml::from_str::<serde_yaml::Value>(&text) {
+            Ok(y) => {
+                let j = serde_json::to_value(y).unwrap_or(Value::Null);
+                if let Some(list) = j.get("proxies").and_then(|x| x.as_array()) {
+                    for (i, v) in list.iter().enumerate() { if let Some(n) = clash_proxy_to_node(v, i) { nodes.push(n); } else { skipped += 1; } }
+                }
+            }
+            Err(e) => return ParseResult { format: format.clone(), nodes, skipped, warnings: vec![], error: Some(format!("YAML 解析失败：{e}")) },
+        }
+    } else if text.trim_start().starts_with('{') {
+        format = "singbox".to_string();
+        match serde_json::from_str::<Value>(&text) {
+            Ok(v) => nodes = parse_singbox(&v),
+            Err(e) => return ParseResult { format: format.clone(), nodes, skipped, warnings: vec![], error: Some(format!("JSON 解析失败：{e}")) },
+        }
+    } else {
+        let lines: Vec<String> = if text.contains("://") {
+            text.lines().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+        } else {
+            // single base64 payload after re-check
+            let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+            B64.decode(&compact).ok().and_then(|b| String::from_utf8(b).ok()).map(|s| s.lines().map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default()
+        };
+        for raw in lines {
+            let scheme = raw.split("://").next().unwrap_or("").to_lowercase();
+            let parsed = match scheme.as_str() {
+                "vmess" => parse_vmess(&raw),
+                "ss" => parse_ss(&raw),
+                "vless"|"trojan"|"hysteria"|"hysteria2"|"hy2"|"tuic"|"anytls" => parse_url_node(&raw, if scheme == "hy2" { "hysteria2" } else { &scheme }),
+                _ => parse_url_node(&raw, &scheme),
+            };
+            if let Some(n) = parsed { nodes.push(n); } else { skipped += 1; }
+        }
+    }
+    let error = if nodes.is_empty() { Some("没有解析到支持的节点".to_string()) } else { None };
+    ParseResult { format, nodes, skipped, warnings: vec![], error }
+}

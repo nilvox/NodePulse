@@ -1,0 +1,12 @@
+{
+  "name": "nodepulse-tauri",
+  "private": true,
+  "version": "0.7.4",
+  "scripts": {
+    "tauri": "tauri",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.8.0"
+  }
+}

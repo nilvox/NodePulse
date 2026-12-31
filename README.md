@@ -1,0 +1,236 @@
+# NodePulse
+
+> 轻量、现代的 Windows 桌面代理节点管理工具：订阅导入与测速、多协议内核推送、局域网订阅分享、双引擎订阅转换。基于 Tauri 2 + Rust 构建，界面为原生前端。
+
+当前版本：**v0.7.4**　平台：Windows 10/11 x64（WebView2）
+
+[![Release](https://img.shields.io/badge/release-v0.7.4-blue)](https://github.com/nilvox/NodePulse/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://github.com/nilvox/NodePulse/releases/latest)
+[![Built with Tauri](https://img.shields.io/badge/Tauri-2-24C8DB)](https://tauri.app/)
+
+---
+
+## 下载安装
+
+所有版本均发布在 [GitHub Releases](https://github.com/nilvox/NodePulse/releases/latest)：
+
+| 包 | 说明 |
+| --- | --- |
+| `NodePulse_0.7.4_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
+| `NodePulse-0.7.4-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
+
+> 便携包已包含运行所需的协议内核、转换引擎、文档与自检清单，不包含任何用户数据、订阅或节点。
+
+---
+
+## 界面预览
+
+以下截图均来自带有**合成演示数据**的独立测试数据目录（保留地址段 `203.0.113.0/24`、演示域名 `demo.example.com` 与随机演示令牌），不包含任何真实订阅、节点或用户凭据。
+
+### 总览
+
+![总览](docs/screenshots/01-home.png)
+
+### 节点管理
+
+![节点管理](docs/screenshots/02-nodes.png)
+
+### 节点详情
+
+![节点详情](docs/screenshots/03-node-detail.png)
+
+### 订阅管理
+
+![订阅管理](docs/screenshots/04-subscriptions.png)
+
+### 添加订阅 / 导入节点
+
+![添加订阅](docs/screenshots/05-import.png)
+
+### 导出订阅
+
+![导出订阅](docs/screenshots/06-export.png)
+
+### 局域网分享（局域网订阅）
+
+![局域网分享](docs/screenshots/07-lan-share.png)
+
+### 设置：HTTP 延迟测试地址与下载测速地址
+
+![测速与下载地址](docs/screenshots/08-settings-urls.png)
+
+### 设置：局域网转换订阅（双引擎网关）
+
+![局域网转换订阅](docs/screenshots/09-settings-convert.png)
+
+### 设置：模块管理
+
+![模块管理](docs/screenshots/10-settings-modules.png)
+
+### 设置：测试与分享总览
+
+![设置总览](docs/screenshots/11-settings-general.png)
+
+---
+
+## 功能特性
+
+- **订阅导入与解析**：支持 URI 列表、Base64 订阅、Clash YAML、sing-box JSON；支持 URL 导入、文本粘贴、本地文件/拖放导入，自动去重、识别协议与国家/地区。
+- **节点管理与测速**：延迟测试（TCP / TLS / HTTP / QUIC / UDP）、下载测速（经代理）、收藏、搜索/筛选/排序、批量重命名、批量清理失败或低速节点；节点列表采用虚拟滚动，可流畅处理万级节点。
+- **多格式导出**：URI 列表、Base64、Clash（精简规则 / 完整 ACL4SSR）、sing-box TUN、sing-box Mixed。
+- **多内核推送**：按协议把节点分配给本机独立内核，同时启动多个代理会话：
+  - **mihomo**：混合入站端口 `kernelPort`（默认 `7890`）
+  - **sing-box**：混合入站端口 `kernelPort + 1`（默认 `7891`）
+  - **Xray**：HTTP 入站端口 `kernelPort + 2`（默认 `7892`）
+  - 返回 `kernels` 列表，可随时通过 `get_kernel` 查看状态、`stop_kernel` 一次停止全部会话。
+- **按协议内核路由**：
+  1. `VLESS + REALITY / XTLS-Vision / XHTTP` → **Xray**
+  2. `Hysteria2 / TUIC / AnyTLS` → **sing-box**
+  3. 其余受支持协议 → **mihomo**
+  4. 回退顺序：mihomo → sing-box → Xray → 不支持；`anytls+reality`、`hysteria2 gecko` 等无内核支持的组合会明确拒绝。
+- **局域网分享（局域网订阅）**：在局域网监听端口，把可用节点以 Clash / Clash 完整版 / sing-box TUN / sing-box Mixed / V2Ray Base64 / URI 列表形式提供给手机或其他设备，带随机访问令牌。
+- **局域网转换订阅（双引擎网关）**：同时接入 `subconverter-ng` 与 `SubConverter-Extended` 两套转换引擎，通过带 Token 的 `/sub` 接口转换订阅；某个引擎失败时自动回退到另一个引擎；提供 `/healthz` 健康检查；Token 缺失/错误返回 401。
+- **模块管理**：壳、协议内核、转换模块各自独立检查更新与升级，无需重装应用。
+- **命令行 / IPC 控制**：每个界面动作都有对应命令入口（`NodePulse.exe --cli <命令>` 或前端 `window.nodepulse.invoke(cmd, args)`），便于脚本化测试与自动化。
+
+---
+
+## 内置模块
+
+| 模块 | 版本 | 上游项目 | 说明 |
+| --- | --- | --- | --- |
+| mihomo | 1.19.35 | MetaCubeX/mihomo | 主协议内核，Clash 系订阅与主流节点运行/测速 |
+| sing-box | 1.14.12 | SagerNet/sing-box | 协议内核，Hysteria2 / TUIC / AnyTLS 等原生优势协议 |
+| xray | 26.12.22 | XTLS/Xray-core | 协议内核，VLESS REALITY / Vision / XHTTP 特化 |
+| converter | 0.20.0 | Jungley8/subconverter-ng | 基础订阅格式转换引擎与 `/sub` 服务 |
+| converter-extended | 1.16.5 | Aethersailor/SubConverter-Extended | 规则增强 / 模板扩展转换引擎 |
+
+模块默认随 Release 便携包/安装包提供，也可在应用「设置 → 模块管理」中独立升级。
+
+---
+
+## 默认测试地址
+
+新安装的默认测速链接（可在设置中修改）：
+
+- **HTTP 延迟测试地址**：`https://cp.cloudflare.com/generate_204`
+- **下载测速地址**：`https://speed.cloudflare.com/__down?bytes=10485760`
+
+NodePulse 不会内置任何默认订阅链接；所有订阅均由用户自行添加。
+
+---
+
+## 快速上手
+
+1. 运行安装包或解压便携包后启动 `NodePulse.exe`。
+2. 在「订阅管理」点击「添加订阅」，粘贴订阅地址、订阅文本，或导入本地 Clash / sing-box / URI 文件。
+3. 在「节点」页测试节点延迟与下载速度，筛选出可用节点。
+4. 在右上角「开始测速」旁点击「更多 → 推送到内核」启动本地代理会话；或在首页/设置中使用局域网分享、局域网转换、导出等工具。
+
+### 局域网订阅
+
+在「设置 → 分享与工具 → 局域网分享」或「订阅管理」中开启。开启后会把可用节点通过局域网 HTTP 地址提供给同一 Wi-Fi 下的设备：
+
+```
+http://<本机局域网 IP>:<端口>/<token>/clash?scope=alive
+http://<本机局域网 IP>:<端口>/<token>/singbox?scope=alive
+http://<本机局域网 IP>:<端口>/<token>/uri?scope=alive
+```
+
+端口默认 `18090`，可在界面中修改；访问令牌随机生成并保存在本地数据目录。
+
+### 局域网转换订阅
+
+在「设置 → 局域网转换订阅」中开启转换服务后，会同时启动两套转换引擎并暴露带 Token 的网关：
+
+```
+转换面板：      http://<本机局域网 IP>:25500/
+双引擎 /sub：   http://<本机局域网 IP>:25503/sub?target=clash&list=true&url=<订阅地址URL编码>&token=<访问令牌>
+健康检查：      http://<本机局域网 IP>:<网关端口>/healthz
+```
+
+- 请求必须携带正确的 `token` 参数，否则返回 `401 Unauthorized`。
+- 后端会先尝试 `subconverter-ng`，失败时自动回退到 `SubConverter-Extended`（或相反顺序，取决于节点来源），两者都失败才返回错误。
+- 转换服务默认端口 `25500`，Extended 面板端口 `25502`，网关端口 `25503`。
+
+---
+
+## 系统架构
+
+```
+nodepulse-tauri/
+├─ package.json                     # Tauri CLI 依赖（前端无打包步骤）
+├─ src/                             # 原生前端（HTML / CSS / JS）
+│  ├─ index.html
+│  ├─ styles.css
+│  └─ js/ (app.js, bridge.js, icons.js, ui.js)
+├─ docs/screenshots/                # README 截图（合成演示数据）
+└─ src-tauri/
+   ├─ Cargo.toml / tauri.conf.json  # Tauri 配置与 NSIS 打包
+   ├─ capabilities/                 # 窗口权限
+   ├─ icons/                        # 应用图标
+   └─ src/
+      ├─ main.rs                    # 启动、窗口、Tauri 命令桥
+      ├─ core.rs                    # 数据模型、状态持久化、通知、历史
+      ├─ parser.rs                  # URI / Base64 / Clash / sing-box 解析
+      ├─ tester.rs                  # 延迟与下载测速执行器
+      ├─ exporter.rs                # 多格式导出与协议对象生成
+      ├─ router.rs                  # 按协议选择 mihomo / sing-box / Xray
+      ├─ kernel.rs                  # 各内核推送会话（KernelSession / AuxSession）
+      ├─ modules.rs                 # 模块定义、检查更新与下载
+      ├─ converter.rs               # 双转换引擎管理
+      ├─ gateway.rs                 # 局域网 /sub 令牌网关
+      ├─ lan.rs                     # 局域网分享服务
+      └─ dispatch.rs                # 前端与 CLI 共用的命令分发
+```
+
+### 数据存储
+
+- 默认数据目录：`%APPDATA%\NodePulse\data`（可通过环境变量 `NODEPULSE_DATA_DIR` 覆盖）。
+- `state.json` 保存节点、订阅来源与设置；**不随安装包或便携包分发**。
+- 调试环境变量：`NODEPULSE_CDP_PORT`（开启 WebView2 远程调试端口）、`NODEPULSE_MIHOMO`（指定 mihomo 路径）、`NODEPULSE_FORCE_KERNEL`（测试时强制单内核路由）。
+
+---
+
+## 从源码构建
+
+环境要求：Windows x64、Rust stable（GNU 工具链可用）、Node.js 18+、WebView2 Runtime。
+
+```bash
+cd nodepulse-tauri
+npm install
+# 将对应版本的 mihomo.exe / sing-box.exe / xray.exe / subconverter-ng.exe /
+# converter-extended 资源放入 src-tauri/resources/（或直接使用 Release 中的 portable 包）
+npm run build
+```
+
+构建产物位于：
+
+- `src-tauri/target/release/nodepulse.exe`
+- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.4_x64-setup.exe`
+
+> 仓库中不包含体积较大的第三方内核二进制，构建前请从 Release 便携包中提取 `resources/` 目录，或从各上游项目获取对应版本。模块版本以 `src-tauri/src/modules.rs` 为准。
+
+---
+
+## 安全与隐私
+
+- **不内置订阅链接**：源码与发行包均不包含任何订阅地址、机场信息或示例节点。
+- **用户数据仅保存在本机**：订阅、节点、测速结果、Token 均写入用户本机数据目录，应用不上传任何数据到第三方服务器（除用户主动配置的订阅拉取、模块更新与软件更新请求外）。
+- **Token 保护**：局域网分享与局域网转换接口均需随机令牌校验；转换网关对缺失或错误令牌返回 401。
+- **README 截图脱敏**：所有预览截图均使用合成演示数据生成（文档保留 IP `203.0.113.x`、`demo.example.com`、随机演示令牌），不来自任何真实用户环境。
+
+---
+
+## 已知边界
+
+- 仅支持 Windows x64。
+- sing-box 渲染器当前覆盖 VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS 的基础字段；naive / ShadowTLS 尚未在 URI 解析器中提供。
+- Xray REALITY 本地回环验证覆盖了经代理访问公网的能力；服务端 freedom 出站默认拦截私有地址属于上游内核行为。
+- sing-box / Xray 推送端口基于 `kernelPort` 顺序偏移，若多个会话同时运行请确保 `7890–7892` 区间未被占用。
+
+---
+
+## 许可证与致谢
+
+本项目基于 Tauri 2、Rust、Mihomo、sing-box、Xray-core、subconverter-ng、SubConverter-Extended 等开源项目构建。各内核与转换引擎遵循其各自上游许可证；使用与分发时请遵守当地法律法规及第三方许可证要求。
