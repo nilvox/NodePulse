@@ -1,7 +1,7 @@
 {
   "name": "nodepulse-tauri",
   "private": true,
-  "version": "0.7.7",
+  "version": "0.7.8",
   "scripts": {
     "tauri": "tauri",
     "build": "tauri build"

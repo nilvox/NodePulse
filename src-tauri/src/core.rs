@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
-pub const APP_VERSION: &str = "0.7.7";
+pub const APP_VERSION: &str = "0.7.8";
 pub const DEFAULT_UPDATE_REPO: &str = "nilvox/NodePulse";
 pub const DEFAULT_CONVERT_PORT: u16 = 25500;
 pub const DEFAULT_TEST_URL: &str = "https://cp.cloudflare.com/generate_204";
@@ -57,7 +57,7 @@ pub fn normalize_test_url(u: &str) -> Option<String> {
 }
 pub fn country_code(c: &str) -> String {
     let s = c.trim().to_uppercase();
-    if s.len() == 2 && s.chars().all(|x| x.is_ascii_alphabetic()) { s } else { String::new() }
+    if s.len() == 2 && s != "XX" && s.chars().all(|x| x.is_ascii_alphabetic()) { s } else { String::new() }
 }
 pub fn country_flag(code: &str) -> String {
     let c = country_code(code);
@@ -67,17 +67,22 @@ pub fn country_flag(code: &str) -> String {
 pub fn country_name(code: &str) -> String {
     let c = country_code(code);
     let name = match c.as_str() {
-        "CN" => "中国", "HK" => "中国香港", "TW" => "中国台湾", "MO" => "中国澳门",
-        "US" => "美国", "JP" => "日本", "SG" => "新加坡", "KR" => "韩国", "GB" => "英国",
-        "DE" => "德国", "FR" => "法国", "NL" => "荷兰", "RU" => "俄罗斯", "CA" => "加拿大",
-        "AU" => "澳大利亚", "IN" => "印度", "TR" => "土耳其", "BR" => "巴西", "IT" => "意大利",
-        "ES" => "西班牙", "SE" => "瑞典", "CH" => "瑞士", "FI" => "芬兰", "NO" => "挪威",
-        "PL" => "波兰", "UA" => "乌克兰", "ID" => "印度尼西亚", "MY" => "马来西亚", "TH" => "泰国",
-        "VN" => "越南", "PH" => "菲律宾", "AE" => "阿联酋", "IL" => "以色列", "MX" => "墨西哥",
-        "AR" => "阿根廷", "ZA" => "南非", "EG" => "埃及", "IR" => "伊朗", "PK" => "巴基斯坦",
-        "BD" => "孟加拉国", "RO" => "罗马尼亚", "CZ" => "捷克", "AT" => "奥地利", "BE" => "比利时",
-        "DK" => "丹麦", "IE" => "爱尔兰", "PT" => "葡萄牙", "GR" => "希腊", "HU" => "匈牙利",
-        "KZ" => "哈萨克斯坦", "MD" => "摩尔多瓦", "LT" => "立陶宛", "LV" => "拉脱维亚", "EE" => "爱沙尼亚",
+        "HK" => "中国香港", "MO" => "中国澳门", "TW" => "中国台湾", "CN" => "中国", "JP" => "日本", "KR" => "韩国", "SG" => "新加坡", "US" => "美国",
+        "CA" => "加拿大", "GB" => "英国", "DE" => "德国", "FR" => "法国", "NL" => "荷兰", "RU" => "俄罗斯", "AU" => "澳大利亚", "NZ" => "新西兰",
+        "IN" => "印度", "ID" => "印度尼西亚", "MY" => "马来西亚", "TH" => "泰国", "VN" => "越南", "PH" => "菲律宾", "TR" => "土耳其", "BR" => "巴西",
+        "AR" => "阿根廷", "MX" => "墨西哥", "CL" => "智利", "ZA" => "南非", "AE" => "阿联酋", "SA" => "沙特", "IL" => "以色列", "IT" => "意大利",
+        "ES" => "西班牙", "PT" => "葡萄牙", "SE" => "瑞典", "NO" => "挪威", "FI" => "芬兰", "DK" => "丹麦", "CH" => "瑞士", "AT" => "奥地利",
+        "BE" => "比利时", "PL" => "波兰", "CZ" => "捷克", "IE" => "爱尔兰", "RO" => "罗马尼亚", "UA" => "乌克兰", "KZ" => "哈萨克斯坦", "PK" => "巴基斯坦",
+        "BD" => "孟加拉国", "LK" => "斯里兰卡", "NP" => "尼泊尔", "KH" => "柬埔寨", "LA" => "老挝", "MM" => "缅甸", "MN" => "蒙古", "QA" => "卡塔尔",
+        "KW" => "科威特", "BH" => "巴林", "OM" => "阿曼", "JO" => "约旦", "LB" => "黎巴嫩", "CY" => "塞浦路斯", "GR" => "希腊", "HU" => "匈牙利",
+        "BG" => "保加利亚", "RS" => "塞尔维亚", "HR" => "克罗地亚", "SK" => "斯洛伐克", "SI" => "斯洛文尼亚", "LT" => "立陶宛", "LV" => "拉脱维亚", "EE" => "爱沙尼亚",
+        "IS" => "冰岛", "LU" => "卢森堡", "MT" => "马耳他", "MD" => "摩尔多瓦", "GE" => "格鲁吉亚", "AM" => "亚美尼亚", "AZ" => "阿塞拜疆", "UZ" => "乌兹别克斯坦",
+        "KY" => "开曼群岛", "VG" => "英属维尔京群岛", "SC" => "塞舌尔", "MU" => "毛里求斯", "NG" => "尼日利亚", "KE" => "肯尼亚", "EG" => "埃及", "MA" => "摩洛哥",
+        "TN" => "突尼斯", "DZ" => "阿尔及利亚", "GH" => "加纳", "ET" => "埃塞俄比亚", "TZ" => "坦桑尼亚", "UG" => "乌干达", "CM" => "喀麦隆", "CI" => "科特迪瓦",
+        "SN" => "塞内加尔", "CO" => "哥伦比亚", "PE" => "秘鲁", "VE" => "委内瑞拉", "EC" => "厄瓜多尔", "UY" => "乌拉圭", "PY" => "巴拉圭", "BO" => "玻利维亚",
+        "CR" => "哥斯达黎加", "PA" => "巴拿马", "GT" => "危地马拉", "DO" => "多米尼加", "PR" => "波多黎各", "CU" => "古巴", "JM" => "牙买加", "TT" => "特立尼达和多巴哥",
+        "BS" => "巴哈马", "BB" => "巴巴多斯", "BZ" => "伯利兹", "HN" => "洪都拉斯", "SV" => "萨尔瓦多", "NI" => "尼加拉瓜", "FJ" => "斐济", "PG" => "巴布亚新几内亚",
+        "GU" => "关岛", "MP" => "北马里亚纳群岛", "BN" => "文莱", "TL" => "东帝汶",
         _ => "",
     };
     if name.is_empty() { c } else { name.to_string() }
@@ -220,6 +225,10 @@ impl Core {
     pub fn emit_speed(&self) {
         let p = self.speed_progress.clone().unwrap_or(json!({"total":0,"done":0,"ok":0,"failed":0}));
         let _ = self.app.emit("np:speed", json!({"total":p["total"],"done":p["done"],"ok":p["ok"],"failed":p["failed"],"isSpeedTesting": self.speed_running.load(Ordering::SeqCst)}));
+    }
+    pub fn emit_country(&self) {
+        let p = self.country_progress.clone().unwrap_or(Value::Null);
+        let _ = self.app.emit("np:country", p);
     }
     pub fn sub_name(&self, id: &str) -> String {
         self.subs().iter().find(|s| vstr(s, "id") == id).map(|s| vstr(s, "name")).filter(|x| !x.is_empty()).unwrap_or_else(|| "未知订阅".into())
@@ -572,6 +581,13 @@ pub fn normalize_proxy(raw: &str) -> Option<String> {
     if !(with_scheme.starts_with("http://") || with_scheme.starts_with("https://")) { return None; }
     if with_scheme.split("://").nth(1).unwrap_or("").is_empty() { return None; }
     Some(with_scheme)
+}
+pub fn auto_proxy_urls() -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for p in [system_proxy_from_env(), system_proxy_from_registry()].into_iter().flatten() {
+        if !v.contains(&p) { v.push(p); }
+    }
+    v
 }
 fn system_proxy_from_env() -> Option<String> {
     for k in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"] {

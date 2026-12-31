@@ -4,7 +4,7 @@ use std::io::Read;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant};
 
-fn resolve(host: &str, timeout_ms: u64) -> Option<String> {
+pub fn resolve(host: &str, timeout_ms: u64) -> Option<String> {
     let h = host.trim().trim_start_matches('[').trim_end_matches(']');
     if h.parse::<std::net::IpAddr>().is_ok() { return Some(h.to_string()); }
     let addrs: Vec<SocketAddr> = (h, 0u16).to_socket_addrs().ok()?.collect();

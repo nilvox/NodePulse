@@ -155,13 +155,11 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
             let core = state.lock().unwrap();
             return if core.is_testing.load(Ordering::SeqCst) { core.test_cancel.store(true, Ordering::SeqCst); Ok(json!({"cancelled": true})) } else { Ok(json!({"cancelled": false})) }
         }
-        "resolve_countries" => {
-            let mut core = state.lock().unwrap();
-            if !vbool(core.settings(), "resolveCountries", true) { core.notify("已关闭国家/地区解析", "info"); return Ok(json!({"started": false})); }
-            core.notify("没有待解析的 IP（节点已自带国家信息时会直接显示）", "info");
-            return Ok(json!({"resolved": 0, "total": 0}))
+        "resolve_countries" => return start_country_resolve(state),
+        "cancel_country" => {
+            let core = state.lock().unwrap();
+            return if core.country_running.load(Ordering::SeqCst) { core.country_cancel.store(true, Ordering::SeqCst); Ok(json!({"cancelled": true})) } else { Ok(json!({"cancelled": false})) };
         }
-        "cancel_country" => return Ok(json!(false)),
         "set_lan_enabled" => {
             let enabled = truthy(a.get("value").unwrap_or(&Value::Bool(false)));
             if enabled {
@@ -299,7 +297,7 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
         "delete_sub" => { let id = vstr(a,"id"); let sub_name = core.subs().iter().find(|s| vstr(s,"id") == id).map(|s| vstr(s,"name")).ok_or_else(|| "订阅不存在".to_string())?; let before = core.nodes().len(); let removed_ids: HashSet<String> = core.nodes().iter().filter(|n| vstr(n,"subscriptionId") == id).map(|n| vstr(n,"id")).collect(); core.subs_mut().retain(|s| vstr(s,"id") != id); core.nodes_mut().retain(|n| vstr(n,"subscriptionId") != id); let removed = before - core.nodes().len(); for rid in &removed_ids { core.selected.remove(rid); } if core.filters.sub_id.as_deref() == Some(id.as_str()) { core.filters.sub_id = None; } core.save(); core.notify(&format!("已删除订阅「{}」及 {} 个节点", sub_name, removed), "info"); Ok(json!({"removedNodes": removed})) }
         "dedupe_sub" => { let id = vstr(a,"id"); let mut seen = HashSet::new(); let mut remove = HashSet::new(); for n in core.nodes().iter().filter(|n| vstr(n,"subscriptionId") == id) { if !seen.insert(Core::signature(n)) { remove.insert(vstr(n,"id")); } } let cnt = remove.len(); core.nodes_mut().retain(|n| !remove.contains(&vstr(n,"id"))); core.selected.retain(|x| !remove.contains(x)); core.save(); core.notify(&format!("已移除 {} 个重复节点", cnt), "success"); Ok(json!({"removed": cnt})) }
         "dedupe_all" => { let mut seen = HashSet::new(); let mut remove = HashSet::new(); for n in core.nodes() { if !seen.insert(Core::signature(n)) { remove.insert(vstr(n,"id")); } } let cnt = remove.len(); core.nodes_mut().retain(|n| !remove.contains(&vstr(n,"id"))); core.selected.retain(|x| !remove.contains(x)); core.save(); core.notify(&format!("已移除 {} 个重复节点", cnt), if cnt>0{"success"}else{"info"}); Ok(json!({"removed": cnt})) }
-        "remove_low_speed" => { let threshold = { let mut th = vnum(a,"threshold", -1.0); if th < 0.0 { th = vnum(core.settings(),"lowSpeedMBps",0.5); } th }; let remove: HashSet<String> = core.nodes().iter().filter(|n| vstr(n,"status") == "alive" && (!vstr(n,"speedError").is_empty() || n.get("speedMBps").and_then(|x| x.as_f64()).map(|s| s < threshold).unwrap_or(false))).map(|n| vstr(n,"id")).collect(); let cnt = remove.len(); core.nodes_mut().retain(|n| !remove.contains(&vstr(n,"id"))); core.selected.retain(|x| !remove.contains(x)); core.save(); core.notify(&format!("已移除 {} 个低速/测速失败节点", cnt), if cnt>0{"success"}else{"info"}); Ok(json!({"removed": cnt})) }
+        "remove_low_speed" => { let threshold = { let mut th = vnum(a,"threshold", -1.0); if th < 0.0 { th = vnum(core.settings(),"lowSpeedMBps",0.5); } th }; let remove: HashSet<String> = core.nodes().iter().filter(|n| !vstr(n,"speedError").is_empty() || n.get("speedMBps").and_then(|x| x.as_f64()).map(|s| s < threshold).unwrap_or(false)).map(|n| vstr(n,"id")).collect(); let cnt = remove.len(); core.nodes_mut().retain(|n| !remove.contains(&vstr(n,"id"))); core.selected.retain(|x| !remove.contains(x)); core.save(); core.notify(&format!("已移除 {} 个低速/测速失败节点", cnt), if cnt>0{"success"}else{"info"}); Ok(json!({"removed": cnt})) }
         "save_config" => { core.save(); Ok(json!(true)) }
         "set_update_repo" => { let v = vstr(a,"value").trim().trim_matches('"').to_string(); if v.is_empty() { return Err("仓库地址不能为空".into()); } core.settings_mut()["updateRepo"] = json!(v); core.save(); core.emit_change(); Ok(json!({"updateRepo": v})) }
         "set_kernel_port" => { let p = clamp(vnum(a,"value",7890.0), 1024.0, 65535.0) as i64; core.settings_mut()["kernelPort"] = json!(p); core.save(); core.emit_change(); Ok(json!({"kernelPort": p})) }
@@ -318,7 +316,7 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
         "preview_rename" => { let scope = { let s = vstr(a,"scope"); if s.is_empty() { "visible".into() } else { s } }; let options = a.get("options").filter(|x| x.is_object()).cloned().unwrap_or_else(|| a.clone()); let targets = core.rename_targets(&scope); Ok(Value::Array(core.rename_entries(targets, &options))) }
         "rename_nodes" => { let scope = { let s = vstr(a,"scope"); if s.is_empty() { "visible".into() } else { s } }; let options = a.get("options").filter(|x| x.is_object()).cloned().unwrap_or_else(|| a.clone()); let targets: Vec<Value> = core.rename_targets(&scope).into_iter().cloned().collect(); if targets.is_empty() { core.notify("没有可重命名的节点", "error"); return Ok(json!({"changed": 0})); } let entries = core.rename_entries(targets.iter().collect(), &options); let byid: HashMap<String,String> = entries.iter().map(|e| (vstr(e,"id"), vstr(e,"name"))).collect(); let mut changed = 0; for n in core.nodes_mut() { let id = vstr(n,"id"); if let Some(next) = byid.get(&id) { if vstr(n,"name") != *next { n["name"] = json!(next); changed += 1; } } } core.save(); core.notify(&format!("已重命名 {} 个节点", changed), "success"); core.emit_change(); Ok(json!({"changed": changed})) }
         "export" | "export_to_file" => { let fmt = { let f = vstr(a,"format"); if f.is_empty() { "txt".into() } else { f } }; let scope = { let s = vstr(a,"scope"); if s.is_empty() { "all".into() } else { s } }; let preset = if vstr(a,"preset") == "full" { "full" } else { "compact" }; let mut r = exporter::export_nodes(&core, &fmt, &scope, preset)?; let skipped_n = vnum(&r, "skippedUnsupported", 0.0) as i64; if skipped_n > 0 { core.notify(&format!("已跳过 {} 个该格式不支持的节点", skipped_n), "warning"); } let path = vstr(a,"path"); if !path.is_empty() { let p = Path::new(&path); if let Some(parent) = p.parent() { let _ = fs::create_dir_all(parent); } fs::write(p, vstr(&r,"content")).map_err(|e| format!("写入导出文件失败：{e}"))?; r["path"] = json!(path); core.notify(&format!("已导出 {} 个节点到 {}", vnum(&r,"count",0.0) as i64, path), "success"); } Ok(r) }
-        "clear_results" => { let mode = vstr(core.settings(),"testMode"); core.test_cancel.store(true, Ordering::SeqCst); for n in core.nodes_mut() { n["status"] = json!("untested"); for k in ["latencyMs","error","lastTestedAt","resolvedIp","countryCode","speedMBps","speedError"] { n[k] = Value::Null; } } core.selected.clear(); core.test_progress = json!({"total":0,"done":0,"alive":0,"failed":0,"mode":mode}); core.save(); core.notify("已清空所有测试结果", "info"); core.emit_change(); Ok(json!({"cleared": true})) }
+        "clear_results" => { let mode = vstr(core.settings(),"testMode"); core.test_cancel.store(true, Ordering::SeqCst); core.country_cancel.store(true, Ordering::SeqCst); core.country_progress = None; for n in core.nodes_mut() { n["status"] = json!("untested"); for k in ["latencyMs","error","lastTestedAt","resolvedIp","countryCode","speedMBps","speedError"] { n[k] = Value::Null; } } core.selected.clear(); core.test_progress = json!({"total":0,"done":0,"alive":0,"failed":0,"mode":mode}); core.save(); core.notify("已清空所有测试结果", "info"); core.emit_change(); Ok(json!({"cleared": true})) }
         "stats" => Ok(core.stats()),
         "get_node_text" => { let lines: Vec<String> = core.nodes().iter().map(exporter::to_uri).filter(|x| !x.is_empty()).collect(); Ok(json!(lines.join("\n"))) }
         "apply_node_text" => { let name = { let n = vstr(a,"name"); if n.is_empty() { "节点列表".into() } else { n } }; Ok(core.import_text(&vstr(a,"text"), &name, "")?) }
@@ -475,8 +473,88 @@ fn start_tests(state: &Arc<Mutex<Core>>, kind: &str, value: Option<String>) -> R
         let p = core.test_progress.clone();
         let msg = if cancelled { "已停止测试，未完成节点保持原状态".to_string() } else if removed_count > 0 { format!("测试完成：{} 可用，{} 失败；已自动移除 {} 个失败节点", vnum(&p,"alive",0.0) as i64, vnum(&p,"failed",0.0) as i64, removed_count) } else { format!("测试完成：{} 可用，{} 失败", vnum(&p,"alive",0.0) as i64, vnum(&p,"failed",0.0) as i64) };
         core.save(); core.emit_progress(); core.notify(&msg, if cancelled {"info"} else if vnum(&p,"alive",0.0) > 0.0 {"success"} else {"warning"});
+        let auto_country = !cancelled && vbool(core.settings(), "resolveCountries", true);
+        drop(core);
+        if auto_country { let _ = start_country_resolve(&state2); }
     });
     Ok(json!({"started": true, "total": vnum(&state.lock().unwrap().test_progress,"total",0.0) as i64, "mode": state.lock().unwrap().test_progress.get("mode").cloned().unwrap_or(json!("tcp"))}))
+}
+
+fn start_country_resolve(state: &Arc<Mutex<Core>>) -> R<Value> {
+    let (targets, total) = {
+        let mut core = state.lock().unwrap();
+        if core.country_running.load(Ordering::SeqCst) {
+            core.notify("正在解析国家/地区", "info");
+            return Ok(json!({"started": false, "reason": "busy"}));
+        }
+        if !vbool(core.settings(), "resolveCountries", true) {
+            core.notify("已关闭国家/地区解析", "info");
+            return Ok(json!({"started": false, "reason": "disabled"}));
+        }
+        let mut list: Vec<(String, String)> = Vec::new();
+        for n in core.nodes().iter() {
+            if !country_code(&vstr(n, "countryCode")).is_empty() { continue; }
+            let rip = vstr(n, "resolvedIp");
+            let host = vstr(n, "host");
+            let cand = if !rip.trim().is_empty() { crate::country::clean_ip(&rip) }
+                else if crate::country::is_ip(&host) { crate::country::clean_ip(&host) }
+                else { host.trim().to_string() };
+            if cand.is_empty() { continue; }
+            list.push((vstr(n, "id"), cand));
+        }
+        if list.is_empty() {
+            core.notify("没有待解析的 IP", "info");
+            return Ok(json!({"started": false, "resolved": 0, "total": 0}));
+        }
+        let total = list.len();
+        core.country_running.store(true, Ordering::SeqCst);
+        core.country_cancel.store(false, Ordering::SeqCst);
+        core.country_progress = Some(json!({"total": total, "done": 0, "resolved": 0}));
+        core.emit_change();
+        core.emit_country();
+        (list, total)
+    };
+    let queue = Arc::new(Mutex::new(VecDeque::from(targets)));
+    let st = state.clone();
+    thread::spawn(move || {
+        let workers = 16usize.min(total).max(1);
+        let mut handles = Vec::new();
+        for _ in 0..workers {
+            let q = queue.clone();
+            let stc = st.clone();
+            handles.push(thread::spawn(move || loop {
+                let next = { q.lock().unwrap().pop_front() };
+                let Some((id, cand)) = next else { break; };
+                { let c = stc.lock().unwrap(); if c.country_cancel.load(Ordering::SeqCst) { break; } }
+                let ip = if crate::country::is_ip(&cand) { cand.clone() } else { crate::tester::resolve(&cand, 2500).unwrap_or_default() };
+                let code = if ip.is_empty() { None } else { crate::country::lookup(&ip) };
+                let found = code.is_some();
+                let mut core = stc.lock().unwrap();
+                if core.country_cancel.load(Ordering::SeqCst) { break; }
+                if let Some(code) = code {
+                    if let Some(idx) = core.node_index(&id) { core.nodes_mut()[idx]["countryCode"] = json!(code); }
+                }
+                if let Some(pr) = core.country_progress.as_mut() {
+                    pr["done"] = json!(vnum(pr, "done", 0.0) as i64 + 1);
+                    if found { pr["resolved"] = json!(vnum(pr, "resolved", 0.0) as i64 + 1); }
+                }
+                core.emit_country();
+            }));
+        }
+        for h in handles { let _ = h.join(); }
+        let mut core = st.lock().unwrap();
+        let aborted = core.country_cancel.load(Ordering::SeqCst);
+        let resolved = core.country_progress.as_ref().map(|pr| vnum(pr, "resolved", 0.0) as i64).unwrap_or(0);
+        core.country_running.store(false, Ordering::SeqCst);
+        core.country_cancel.store(false, Ordering::SeqCst);
+        core.country_progress = None;
+        core.save();
+        let msg = if aborted { "已取消国家/地区解析".to_string() } else { format!("国家/地区解析完成：{}/{}", resolved, total) };
+        core.notify(&msg, if aborted { "info" } else { "success" });
+        core.emit_country();
+        core.emit_change();
+    });
+    Ok(json!({"started": true, "total": total}))
 }
 
 fn start_speed(state: &Arc<Mutex<Core>>, kind: &str, id: Option<String>) -> R<Value> {
@@ -569,14 +647,15 @@ fn start_speed(state: &Arc<Mutex<Core>>, kind: &str, id: Option<String>) -> R<Va
         let mut core = st.lock().unwrap();
         let mut removed_count = 0i64;
         if !cancelled && auto_remove && batch {
-            // 仅移除此批次中实际测速失败的节点；单节点测速和取消的批次不删除。
-            let failed: HashSet<String> = core.nodes().iter().filter(|n| target_ids.contains(&vstr(n,"id")) && !vstr(n,"speedError").is_empty()).map(|n| vstr(n,"id")).collect();
+            // 批量下载测速结束后：移除本批次中测速失败或峰值速度低于低速阈值的节点；单节点测速和取消的批次不删除。
+            let threshold = vnum(core.settings(), "lowSpeedMBps", 0.5);
+            let failed: HashSet<String> = core.nodes().iter().filter(|n| target_ids.contains(&vstr(n,"id")) && (!vstr(n,"speedError").is_empty() || n.get("speedMBps").and_then(|x| x.as_f64()).map(|s| s < threshold).unwrap_or(false))).map(|n| vstr(n,"id")).collect();
             removed_count = failed.len() as i64;
             if removed_count > 0 { core.nodes_mut().retain(|n| !failed.contains(&vstr(n,"id"))); core.selected.retain(|x| !failed.contains(x)); }
         }
         let (ok_cnt, fail_cnt) = core.speed_progress.as_ref().map(|p| (vnum(p,"ok",0.0) as i64, vnum(p,"failed",0.0) as i64)).unwrap_or((0,0));
         core.speed_running.store(false, Ordering::SeqCst); core.speed_cancel.store(false, Ordering::SeqCst); core.speed_progress = None; core.save();
-        let removed_msg = if removed_count > 0 { format!("，自动移除 {} 个测速失败节点", removed_count) } else { String::new() };
+        let removed_msg = if removed_count > 0 { format!("，自动移除 {} 个低速/测速失败节点", removed_count) } else { String::new() };
         let msg = if cancelled { "已取消下载测速".to_string() } else { format!("下载测速完成：{} 成功{}（并发 {}）{}", ok_cnt, if fail_cnt > 0 { format!("，{} 失败", fail_cnt) } else { String::new() }, workers, removed_msg) };
         core.notify(&msg, if ok_cnt > 0 { "success" } else { "warning" }); core.emit_speed(); core.emit_change();
     });

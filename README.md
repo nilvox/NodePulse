@@ -2,9 +2,9 @@
 
 > 轻量、现代的 Windows 桌面代理节点管理工具：订阅导入与测速、多协议内核推送、局域网订阅分享、双引擎订阅转换。基于 Tauri 2 + Rust 构建，界面为原生前端。
 
-当前版本：**v0.7.7**　平台：Windows 10/11 x64（WebView2）
+当前版本：**v0.7.8**　平台：Windows 10/11 x64（WebView2）
 
-[![Release](https://img.shields.io/badge/release-v0.7.7-blue)](https://github.com/nilvox/NodePulse/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.7.8-blue)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Built with Tauri](https://img.shields.io/badge/Tauri-2-24C8DB)](https://tauri.app/)
 
@@ -27,8 +27,8 @@
 
 | 包 | 说明 |
 | --- | --- |
-| `NodePulse_0.7.7_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
-| `NodePulse-0.7.7-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
+| `NodePulse_0.7.8_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
+| `NodePulse-0.7.8-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
 
 > 便携包已包含运行所需的协议内核、转换引擎、文档与自检清单，不包含任何用户数据、订阅或节点。
 
@@ -184,7 +184,7 @@ npm run build
 构建产物位于：
 
 - `src-tauri/target/release/nodepulse.exe`
-- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.7_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.8_x64-setup.exe`
 
 > 仓库中不包含体积较大的第三方内核二进制，构建前请从 Release 便携包中提取 `resources/` 目录，或从各上游项目获取对应版本。模块版本以 `src-tauri/src/modules.rs` 为准。
 
@@ -193,13 +193,20 @@ npm run build
 ## 安全与隐私
 
 - **不内置订阅链接**：源码与发行包均不包含任何订阅地址、机场信息或示例节点。
-- **用户数据仅保存在本机**：订阅、节点、测速结果、Token 均写入用户本机数据目录，应用不上传任何数据到第三方服务器（除用户主动配置的订阅拉取、模块更新与软件更新请求外）。
+- **用户数据仅保存在本机**：订阅、节点、测速结果、Token 均写入用户本机数据目录，应用不上传任何数据到第三方服务器（除用户主动配置的订阅拉取、模块更新、软件更新请求，以及「自动解析国家/地区」开启时向 ipwho.is / ipapi.co / ip-api.com 查询节点 IP 归属地外）。归属地解析可在设置中关闭。
 - **Token 保护**：局域网分享与局域网转换接口均需随机令牌校验；转换网关对缺失或错误令牌返回 401。
 - **README 截图脱敏**：所有预览截图均使用合成演示数据生成（文档保留 IP `203.0.113.x`、`demo.example.com`、随机演示令牌），不来自任何真实用户环境。
 
 ---
 
+## v0.7.8 更新
+
+- **修复下载测速 / 内核推送不走节点**：mihomo 会话原先以 `mode: global` 启动，默认出站是 GLOBAL→DIRECT，导致下载测速测的是直连速度、推送内核后也直连。现改为 `mode: rule` + `rules: [MATCH,NODEPULSE]`，逐节点 `PUT /proxies/NODEPULSE` 切换真正生效。
+- **修复低速阈值不生效**：批量下载测速结束后，若开启「测完自动删除不可用节点」，会随失败节点一起移除峰值速度低于「低速阈值」的节点；「更多 → 移除低速/测速失败节点」的手动清理不再限定节点必须处于「可用」状态（任何有测速值且低于阈值、或有测速失败原因的节点都会被清理）。
+- **恢复国家/地区识别**：实现 `resolve_countries` / `cancel_country`。对缺少 `countryCode` 且有解析 IP（或域名为 IP 字面量）的节点，按 `ipwho.is → ipapi.co → ip-api.com` 顺序查询归属地（内网/保留 IP 跳过；直连失败时回退到系统代理），解析完成后自动填充国旗与国家/地区名。批量延迟测试完成后若开启「自动解析国家/地区」会自动启动；也可在「更多 → 解析国家/地区」手动触发，进度条带「停止」按钮。国家中文名映射扩充至 124 个国家和地区。
+
 ## 已知边界
+
 
 - 仅支持 Windows x64。
 - sing-box 渲染器当前覆盖 VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS 的基础字段；naive / ShadowTLS 尚未在 URI 解析器中提供。

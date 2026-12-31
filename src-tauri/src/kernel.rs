@@ -70,12 +70,12 @@ impl KernelSession {
         root.insert("mixed-port".into(), json!(port));
         root.insert("allow-lan".into(), json!(false));
         root.insert("bind-address".into(), json!("127.0.0.1"));
-        root.insert("mode".into(), json!("global"));
+        root.insert("mode".into(), json!("rule"));
         root.insert("log-level".into(), json!("warning"));
         root.insert("external-controller".into(), json!(format!("127.0.0.1:{}", ctrl_port)));
         root.insert("proxies".into(), Value::Array(proxies));
         root.insert("proxy-groups".into(), json!([{"name":"NODEPULSE","type":"select","proxies":names}]));
-        root.insert("rules".into(), json!([]));
+        root.insert("rules".into(), json!(["MATCH,NODEPULSE"]));
         let yaml = serde_yaml::to_string(&Value::Object(root)).map_err(|e| e.to_string())?;
         fs::write(dir.join("config.yaml"), yaml).map_err(|e| format!("写入内核配置失败：{e}"))?;
         let mut cmd = Command::new(&bin);
