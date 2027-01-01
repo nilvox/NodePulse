@@ -584,6 +584,7 @@ function renderSettings() {
             <div class="side-action-list">
               <button class="side-action" data-action="open-lan"><span>${ic("wifi")}局域网分享</span>${ic("chevron")}</button>
               <button class="side-action" data-action="open-convert-lan"><span>${ic("layers")}局域网转换订阅</span>${ic("chevron")}</button>
+              <button class="side-action" data-action="open-downloader"><span>${ic("download")}订阅下载器</span>${ic("chevron")}</button>
               <button class="side-action" data-action="open-export"><span>${ic("download")}导出订阅</span>${ic("chevron")}</button>
               <button class="side-action" data-action="open-rename" data-scope="visible"><span>${ic("tag")}批量重命名</span>${ic("chevron")}</button>
               <button class="side-action danger" data-action="ask-clear-results"><span>${ic("refresh")}清空测试结果</span>${ic("chevron")}</button>
@@ -1228,6 +1229,20 @@ function openConvertLan() {
     footer: `<button class="btn" data-action="close-modal">关闭</button><button class="btn ${c.enabled ? "danger" : "primary"}" data-action="toggle-convert-lan">${c.enabled ? "关闭转换服务" : "开启转换服务"}</button>`,
   });
 }
+function openDownloader() {
+  const saved = (ST.S?.subscriptions || []).map((x) => x.url || "").filter((u) => /^https?:\/\//i.test(u));
+  const first = saved[0] || "";
+  showModal({
+    type: "downloader",
+    title: "订阅下载器 / 解析探测",
+    subtitle: "用 NodePulse 自己的下载器拉取订阅并解析，明确告诉你卡在下载还是解析。",
+    cls: "modal-wide",
+    body: `<label class="field"><span>订阅地址</span><input id="dl-url" type="text" value="${esc(first)}" placeholder="https://example.com/subscription.txt" spellcheck="false"></label>
+      <div class="update-actions"><button class="btn primary" data-action="run-download-probe">${ic("download")}开始下载并解析</button><span class="unit">下载链路：系统代理 → 本地内核端口 → GitHub Pages jsDelivr 镜像 → 直连</span></div>
+      <div id="dl-result"><div class="empty-inline">点击按钮后显示：下载是否成功（耗时 / 字节数 / 使用的链路）以及解析结果（格式 / 节点数 / 跳过行 / 警告）；下载成功的内容会保存到数据目录 downloads 文件夹。</div></div>`,
+    footer: `<button class="btn" data-action="close-modal">关闭</button>`,
+  });
+}
 function openRename(scope = "visible") {
   if (scope === "selected" && !ST.S.selectedCount) {
     toast("先选择要重命名的节点", "warning");
@@ -1717,6 +1732,35 @@ async function handleAction(action, el, event) {
       case "copy":
         await copyText(d.copy || "");
         break;
+      case "open-downloader":
+        openDownloader();
+        break;
+      case "run-download-probe": {
+        const inp = document.getElementById("dl-url");
+        const url = inp?.value?.trim() || "";
+        const box = document.getElementById("dl-result");
+        const btn = el;
+        const oldHtml = btn?.innerHTML;
+        if (!/^https?:\/\//i.test(url)) { if (box) box.innerHTML = `<div class="form-error">请输入 http(s):// 开头的订阅地址</div>`; break; }
+        if (btn) { btn.disabled = true; btn.innerHTML = `${ic("refresh", "spin")}下载并解析中…`; }
+        if (box) box.innerHTML = `<div class="empty-inline">正在下载并解析…（最多 45 秒）</div>`;
+        try {
+          const r = await call("probe_subscription", { url }, { silent: true });
+          if (!r || !r.ok) {
+            if (box) box.innerHTML = `<div class="form-error"><b>${r && r.stage === "download" ? "① 下载失败" : "② 解析失败"}</b>（${fmt(r?.elapsedMs || 0)} ms）<br>${esc(r?.error || "未知错误")}${r?.bytes ? `<br>已下载 ${bytesLabel(r.bytes)}，但未能解析出节点` : ""}</div>`;
+          } else if (box) {
+            box.innerHTML = `<div class="lan-status on"><span class="engine-dot"></span><div><b>下载 + 解析成功</b><small>下载 ${bytesLabel(r.bytes)} · 用时 ${fmt(r.elapsedMs)} ms · 格式 ${esc(r.format || "未知")} · 解析 ${fmt(r.nodes)} 个节点${r.skipped ? ` · 跳过 ${fmt(r.skipped)} 行` : ""}</small></div></div>
+              ${r.warnings && r.warnings.length ? `<div class="hint">警告：${esc(String(r.warnings.join("；")).slice(0, 300))}</div>` : ""}
+              ${r.sample && r.sample.length ? `<div class="lan-url-row"><div><small>样例节点</small><code>${esc(r.sample.join(" | ").slice(0, 300))}</code></div></div>` : ""}
+              ${r.savedPath ? `<div class="lan-url-row"><div><small>已保存到</small><code>${esc(r.savedPath)}</code></div><button class="icon-btn bordered" data-action="copy" data-copy="${esc(r.savedPath)}" title="复制路径">${ic("copy")}</button></div>` : ""}`;
+          }
+        } catch (e) {
+          if (box) box.innerHTML = `<div class="form-error">探测失败：${esc(e.message || String(e))}</div>`;
+        } finally {
+          if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = oldHtml; }
+        }
+        break;
+      }
       case "open-rename":
         openRename(d.scope || "visible");
         break;

@@ -1,7 +1,10 @@
 use crate::core::http_builder;
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
@@ -16,6 +19,19 @@ fn cfg() -> &'static Mutex<GwCfg> {
 static CONTENT: OnceLock<Mutex<HashMap<String, (Instant, Vec<u8>)>>> = OnceLock::new();
 static FETCH_CACHE: OnceLock<Mutex<HashMap<String, (Instant, Vec<u8>)>>> = OnceLock::new();
 static CONTENT_PORT: OnceLock<u16> = OnceLock::new();
+static CACHE_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Persistent conversion cache directory (subscriptions + INI templates), survives restarts.
+pub fn set_cache_dir(dir: PathBuf) {
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = CACHE_DIR.set(dir);
+}
+fn disk_cache_path(url: &str) -> Option<PathBuf> {
+    let dir = CACHE_DIR.get()?;
+    let mut h = DefaultHasher::new();
+    url.hash(&mut h);
+    Some(dir.join(format!("{:016x}.cache", h.finish())))
+}
 
 const CONVERTER_PAGE: &str = include_str!("converter_page.html");
 pub fn gateway_port(port: u16) -> u16 { if port + 3 == 25502 { port + 4 } else { port + 3 } }
@@ -69,9 +85,26 @@ fn fetch_subscription(url: &str, proxy: &str, kernel_port: u16) -> Option<Vec<u8
         let g = m.lock().unwrap();
         if let Some((t, b)) = g.get(url) { if t.elapsed() < Duration::from_secs(300) { return Some(b.clone()); } }
     }
+    // Disk cache: reused across restarts for up to 6 hours.
+    if let Some(path) = disk_cache_path(url) {
+        if let Ok(meta) = std::fs::metadata(&path) {
+            if let Ok(age) = meta.modified().and_then(|t| t.elapsed().map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))) {
+                if age < Duration::from_secs(6 * 3600) {
+                    if let Ok(b) = std::fs::read(&path) {
+                        if !b.is_empty() {
+                            let mut g = m.lock().unwrap(); if g.len() > 16 { g.clear(); }
+                            g.insert(url.to_string(), (Instant::now(), b.clone()));
+                            return Some(b);
+                        }
+                    }
+                }
+            }
+        }
+    }
     match crate::core::fetch_text(url, 30000, proxy, kernel_port) {
         Ok(text) if !text.trim().is_empty() => {
             let b = text.into_bytes();
+            if let Some(path) = disk_cache_path(url) { let _ = std::fs::write(&path, &b); }
             let mut g = m.lock().unwrap();
             if g.len() > 16 { g.clear(); }
             g.insert(url.to_string(), (Instant::now(), b.clone()));

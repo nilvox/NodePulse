@@ -97,6 +97,7 @@ pub fn start(data_dir: &Path, port: u16, token: &str, sub_proxy: &str, kernel_po
     while started.elapsed() < Duration::from_secs(5) {
         if TcpStream::connect_timeout(&format!("127.0.0.1:{}", port).parse().unwrap(), Duration::from_millis(150)).is_ok() {
             *child_mutex().lock().unwrap() = Some(child); *port_mutex().lock().unwrap() = port;
+            crate::gateway::set_cache_dir(data_dir.join("cache").join("convert"));
             let _ = crate::gateway::start(port, port, token, sub_proxy, kernel_port);
             return Ok(());
         }

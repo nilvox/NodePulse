@@ -169,6 +169,27 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
             };
             return Ok(out)
         }
+        "probe_subscription" => {
+            let url = vstr(a, "url").trim().to_string();
+            if !(url.starts_with("http://") || url.starts_with("https://")) { return Err("订阅地址需以 http:// 或 https:// 开头".into()); }
+            let (sub_proxy, kport, data_dir) = { let c = state.lock().unwrap(); (vstr(c.settings(), "subProxy"), vnum(c.settings(), "kernelPort", 7890.0) as u16, c.data_dir.clone()) };
+            let started = Instant::now();
+            return match crate::core::fetch_text(&url, 45000, &sub_proxy, kport) {
+                Err(e) => Ok(json!({"ok": false, "stage": "download", "error": e, "elapsedMs": started.elapsed().as_millis() as i64})),
+                Ok(text) => {
+                    let bytes = text.len();
+                    let parsed = parser::parse(&text);
+                    let err = parsed.error.clone();
+                    let ok = err.is_none() && !parsed.nodes.is_empty();
+                    let sample: Vec<String> = parsed.nodes.iter().take(3).map(|n| n.name.clone()).collect();
+                    let dir = data_dir.join("downloads");
+                    let _ = fs::create_dir_all(&dir);
+                    let path = dir.join(format!("sub-{}.txt", now_ms()));
+                    let saved = fs::write(&path, text.as_bytes()).ok().map(|_| path.to_string_lossy().to_string());
+                    Ok(json!({"ok": ok, "stage": "parse", "bytes": bytes, "elapsedMs": started.elapsed().as_millis() as i64, "format": parsed.format, "nodes": parsed.nodes.len(), "skipped": parsed.skipped, "warnings": parsed.warnings, "error": if ok { Value::Null } else { json!(err.unwrap_or_else(|| "没有解析到支持的节点".into())) }, "sample": sample, "savedPath": saved}))
+                }
+            }
+        }
         "test_all" | "test_visible" | "test_selected" | "test_sub" | "test_node" => {
             let kind = match c { "test_all"=>"all","test_visible"=>"visible","test_selected"=>"selected","test_sub"=>"sub",_=>"node" };
             let value = { let x = vstr(a,"id"); if x.is_empty() { vstr(a,"subId") } else { x } };

@@ -2,9 +2,9 @@
 
 > 轻量、现代的 Windows 桌面代理节点管理工具：订阅导入与测速、多协议内核推送、局域网订阅分享、双引擎订阅转换。基于 Tauri 2 + Rust 构建，界面为原生前端。
 
-当前版本：**v0.7.13**　平台：Windows 10/11 x64（WebView2）
+当前版本：**v0.7.14**　平台：Windows 10/11 x64（WebView2）
 
-[![Release](https://img.shields.io/badge/release-v0.7.13-blue)](https://github.com/nilvox/NodePulse/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.7.14-blue)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Built with Tauri](https://img.shields.io/badge/Tauri-2-24C8DB)](https://tauri.app/)
 
@@ -27,8 +27,8 @@
 
 | 包 | 说明 |
 | --- | --- |
-| `NodePulse_0.7.13_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
-| `NodePulse-0.7.13-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
+| `NodePulse_0.7.14_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
+| `NodePulse-0.7.14-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
 
 > 便携包已包含运行所需的协议内核、转换引擎、文档与自检清单，不包含任何用户数据、订阅或节点。
 
@@ -184,7 +184,7 @@ npm run build
 构建产物位于：
 
 - `src-tauri/target/release/nodepulse.exe`
-- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.13_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.14_x64-setup.exe`
 
 > 仓库中不包含体积较大的第三方内核二进制，构建前请从 Release 便携包中提取 `resources/` 目录，或从各上游项目获取对应版本。模块版本以 `src-tauri/src/modules.rs` 为准。
 
@@ -198,6 +198,13 @@ npm run build
 - **README 截图脱敏**：所有预览截图均使用合成演示数据生成（文档保留 IP `203.0.113.x`、`demo.example.com`、随机演示令牌），不来自任何真实用户环境。
 
 ---
+
+## v0.7.14 更新
+
+- **修复批量下载测速并发 >1 时全部报「mihomo 内核启动超时」**：`kernel.rs::free_port()` 在多线程并发下会重复分配同一对端口（mixed-port / 外部控制端口互换），导致各 mihomo 进程互相抢端口启动失败。现改为全局端口预约表 + 两端口互斥分配 + 最多 3 次重试，并把 mihomo stderr 写入 `mihomo.err`，失败时错误信息直接带内核原文。
+- **新增内置「订阅下载器 / 解析探测」**（设置 → 分享与工具 → 订阅下载器，或命令行 `probe_subscription`）：用 NodePulse 自己的下载链路（系统代理 → 本地内核端口 → GitHub Pages jsDelivr 镜像 → 直连）拉取订阅并解析，明确显示是「① 下载失败」还是「② 解析失败」，以及耗时、字节数、格式、节点数、跳过行、警告、样例节点，并把下载内容保存到数据目录 `downloads/`。
+- **转换网关磁盘缓存**：订阅与 ACL4SSR 规则模板内容缓存到 `data/cache/convert/`（6 小时），重启后转换不再重新走镜像拉取。
+- 全面审查其余模块（见自检清单 §16）。
 
 ## v0.7.13 更新
 

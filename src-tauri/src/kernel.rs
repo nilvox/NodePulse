@@ -2,9 +2,11 @@ use crate::core::vstr;
 use crate::exporter::proxy_object;
 use serde_json::{json, Map, Value};
 use std::fs;
+use std::collections::HashSet;
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -36,8 +38,25 @@ pub(crate) fn resource_path(name: &str) -> Option<PathBuf> {
     candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join(name));
     candidates.into_iter().find(|p| p.exists())
 }
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").ok().and_then(|l| l.local_addr().ok()).map(|a| a.port()).unwrap_or(7890)
+fn reserved_ports() -> &'static Mutex<HashSet<u16>> {
+    static P: OnceLock<Mutex<HashSet<u16>>> = OnceLock::new();
+    P.get_or_init(|| Mutex::new(HashSet::new()))
+}
+/// Allocate a free loopback port and keep it reserved until the session is dropped,
+/// so concurrent KernelSessions never pick the same mixed-port / controller-port pair.
+fn alloc_port(exclude: u16) -> Option<u16> {
+    let mut guard = reserved_ports().lock().unwrap();
+    for _ in 0..300 {
+        let listener = TcpListener::bind("127.0.0.1:0").ok()?;
+        let port = listener.local_addr().ok()?.port();
+        drop(listener);
+        if port != exclude && !guard.contains(&port) { guard.insert(port); return Some(port); }
+    }
+    None
+}
+fn release_port(port: u16) {
+    if port == 0 { return; }
+    if let Ok(mut g) = reserved_ports().lock() { g.remove(&port); }
 }
 fn wait_port(port: u16, ms: u64) -> bool {
     let start = Instant::now();
@@ -59,35 +78,47 @@ pub struct KernelSession {
 impl KernelSession {
     pub fn start(nodes: &[Value], fixed_port: Option<u16>, selectable: bool, timeout_ms: u64) -> Result<Self, String> {
         let bin = mihomo_path().ok_or_else(|| "缺少 mihomo 内核".to_string())?;
-        let dir = std::env::temp_dir().join(format!("nodepulse-kernel-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&dir).map_err(|e| format!("创建临时目录失败：{e}"))?;
-        let port = fixed_port.unwrap_or_else(free_port);
-        let ctrl_port = free_port();
-        if port == ctrl_port { return Err("端口冲突，请重试".into()); }
-        let proxies: Vec<Value> = nodes.iter().enumerate().map(|(i,n)| proxy_object(n, &format!("np-{}", i))).collect();
+        let proxies: Vec<Value> = nodes.iter().enumerate().map(|(i, n)| proxy_object(n, &format!("np-{}", i))).collect();
         let names: Vec<String> = (0..nodes.len()).map(|i| format!("np-{}", i)).collect();
-        let mut root = Map::new();
-        root.insert("mixed-port".into(), json!(port));
-        root.insert("allow-lan".into(), json!(false));
-        root.insert("bind-address".into(), json!("127.0.0.1"));
-        root.insert("mode".into(), json!("rule"));
-        root.insert("log-level".into(), json!("warning"));
-        root.insert("external-controller".into(), json!(format!("127.0.0.1:{}", ctrl_port)));
-        root.insert("proxies".into(), Value::Array(proxies));
-        root.insert("proxy-groups".into(), json!([{"name":"NODEPULSE","type":"select","proxies":names}]));
-        root.insert("rules".into(), json!(["MATCH,NODEPULSE"]));
-        let yaml = serde_yaml::to_string(&Value::Object(root)).map_err(|e| e.to_string())?;
-        fs::write(dir.join("config.yaml"), yaml).map_err(|e| format!("写入内核配置失败：{e}"))?;
-        let mut cmd = Command::new(&bin);
-        cmd.arg("-d").arg(&dir).arg("-f").arg(dir.join("config.yaml")).stdout(Stdio::null()).stderr(Stdio::null());
-        #[cfg(windows)] { cmd.creation_flags(0x08000000); }
-        let mut child = cmd.spawn().map_err(|e| format!("启动 mihomo 失败：{e}"))?;
-        let ok = wait_port(port, timeout_ms.max(3000)) && wait_port(ctrl_port, 1500);
-        if !ok {
-            let _ = child.kill();
-            return Err("mihomo 内核启动超时，请检查节点配置".into());
+        let mut last_err = String::from("mihomo 内核启动超时，请检查节点配置");
+        for _attempt in 0..3 {
+            let dir = std::env::temp_dir().join(format!("nodepulse-kernel-{}", uuid::Uuid::new_v4()));
+            if let Err(e) = fs::create_dir_all(&dir) { last_err = format!("创建临时目录失败：{e}"); continue; }
+            let port = match fixed_port { Some(p) => p, None => match alloc_port(0) { Some(p) => p, None => { let _ = fs::remove_dir_all(&dir); return Err("无法分配本地端口".into()); } } };
+            let ctrl_port = match alloc_port(port) { Some(p) => p, None => { if fixed_port.is_none() { release_port(port); } let _ = fs::remove_dir_all(&dir); return Err("无法分配本地端口".into()); } };
+            let mut root = Map::new();
+            root.insert("mixed-port".into(), json!(port));
+            root.insert("allow-lan".into(), json!(false));
+            root.insert("bind-address".into(), json!("127.0.0.1"));
+            root.insert("mode".into(), json!("rule"));
+            root.insert("log-level".into(), json!("warning"));
+            root.insert("external-controller".into(), json!(format!("127.0.0.1:{}", ctrl_port)));
+            root.insert("proxies".into(), Value::Array(proxies.clone()));
+            root.insert("proxy-groups".into(), json!([{"name":"NODEPULSE","type":"select","proxies":names}]));
+            root.insert("rules".into(), json!(["MATCH,NODEPULSE"]));
+            let yaml = match serde_yaml::to_string(&Value::Object(root)) { Ok(y) => y, Err(e) => { last_err = format!("生成 mihomo 配置失败：{e}"); if fixed_port.is_none() { release_port(port); } release_port(ctrl_port); let _ = fs::remove_dir_all(&dir); continue; } };
+            if let Err(e) = fs::write(dir.join("config.yaml"), yaml) { last_err = format!("写入内核配置失败：{e}"); if fixed_port.is_none() { release_port(port); } release_port(ctrl_port); let _ = fs::remove_dir_all(&dir); continue; }
+            let err_path = dir.join("mihomo.err");
+            let err_file = fs::File::create(&err_path).ok();
+            let mut cmd = Command::new(&bin);
+            cmd.arg("-d").arg(&dir).arg("-f").arg(dir.join("config.yaml")).stdin(Stdio::null()).stdout(Stdio::null()).stderr(err_file.map(Stdio::from).unwrap_or_else(Stdio::null));
+            #[cfg(windows)] { cmd.creation_flags(0x08000000); }
+            let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => { last_err = format!("启动 mihomo 失败：{e}"); if fixed_port.is_none() { release_port(port); } release_port(ctrl_port); let _ = fs::remove_dir_all(&dir); continue; } };
+            let ok = wait_port(port, timeout_ms.max(3000)) && wait_port(ctrl_port, 1500);
+            let alive = matches!(child.try_wait(), Ok(None));
+            if ok && alive {
+                return Ok(Self { child, dir, port, ctrl_port, names, switchable: selectable });
+            }
+            let _ = child.kill(); let _ = child.wait();
+            let detail = fs::read_to_string(&err_path).unwrap_or_default();
+            let tail: Vec<&str> = detail.lines().rev().filter(|l| !l.trim().is_empty()).take(2).collect();
+            let tail: Vec<&str> = tail.into_iter().rev().collect();
+            last_err = if tail.is_empty() { "mihomo 内核启动超时，请检查节点配置".to_string() } else { format!("mihomo 启动失败：{}", tail.join(" | ").chars().take(220).collect::<String>()) };
+            if fixed_port.is_none() { release_port(port); }
+            release_port(ctrl_port);
+            let _ = fs::remove_dir_all(&dir);
         }
-        Ok(Self { child, dir, port, ctrl_port, names, switchable: selectable })
+        Err(last_err)
     }
     pub fn select(&self, name: &str) -> Result<(), String> {
         if !self.switchable { return Ok(()); }
@@ -100,6 +131,7 @@ impl KernelSession {
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = fs::remove_dir_all(&self.dir);
+        release_port(self.port); release_port(self.ctrl_port);
     }
 }
 impl Drop for KernelSession {
@@ -107,6 +139,7 @@ impl Drop for KernelSession {
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = fs::remove_dir_all(&self.dir);
+        release_port(self.port); release_port(self.ctrl_port);
     }
 }
 
