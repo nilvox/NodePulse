@@ -100,8 +100,9 @@ impl KernelSession {
             if let Err(e) = fs::write(dir.join("config.yaml"), yaml) { last_err = format!("写入内核配置失败：{e}"); if fixed_port.is_none() { release_port(port); } release_port(ctrl_port); let _ = fs::remove_dir_all(&dir); continue; }
             let err_path = dir.join("mihomo.err");
             let err_file = fs::File::create(&err_path).ok();
+            let out_file = err_file.as_ref().and_then(|f| f.try_clone().ok());
             let mut cmd = Command::new(&bin);
-            cmd.arg("-d").arg(&dir).arg("-f").arg(dir.join("config.yaml")).stdin(Stdio::null()).stdout(Stdio::null()).stderr(err_file.map(Stdio::from).unwrap_or_else(Stdio::null));
+            cmd.arg("-d").arg(&dir).arg("-f").arg(dir.join("config.yaml")).stdin(Stdio::null()).stdout(out_file.map(Stdio::from).unwrap_or_else(Stdio::null)).stderr(err_file.map(Stdio::from).unwrap_or_else(Stdio::null));
             #[cfg(windows)] { cmd.creation_flags(0x08000000); }
             let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => { last_err = format!("启动 mihomo 失败：{e}"); if fixed_port.is_none() { release_port(port); } release_port(ctrl_port); let _ = fs::remove_dir_all(&dir); continue; } };
             let ok = wait_port(port, timeout_ms.max(3000)) && wait_port(ctrl_port, 1500);

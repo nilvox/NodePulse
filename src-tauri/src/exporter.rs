@@ -8,6 +8,17 @@ fn host_port(n: &Value) -> (String, u16) {
     (vstr(n,"host"), vnum(n,"port",0.0) as u16)
 }
 
+pub fn normalize_vmess_cipher(raw: &str) -> String {
+    match raw.trim().to_lowercase().as_str() {
+        "" | "auto" => "auto".to_string(),
+        "aes-128-gcm" => "aes-128-gcm".to_string(),
+        "chacha20-poly1305" | "chacha20-ietf-poly1305" | "chacha20" => "chacha20-poly1305".to_string(),
+        "none" => "none".to_string(),
+        "zero" => "zero".to_string(),
+        _ => "auto".to_string(),
+    }
+}
+
 pub fn proxy_object(n: &Value, name: &str) -> Value {
     if let Some(raw) = n.get("rawClash") {
         if raw.is_object() {
@@ -36,7 +47,7 @@ pub fn proxy_object(n: &Value, name: &str) -> Value {
         }
         "vmess" => {
             o.insert("uuid".into(), json!(q(n,"uuid"))); o.insert("alterId".into(), json!(q(n,"aid").parse::<i64>().unwrap_or(0)));
-            o.insert("cipher".into(), json!(if q(n,"scy").is_empty() { "auto".to_string() } else { q(n,"scy") }));
+            o.insert("cipher".into(), json!(normalize_vmess_cipher(&q(n, "scy"))));
             if vbool(n,"tls",false) { o.insert("tls".into(), json!(true)); if !sni.is_empty() { o.insert("servername".into(), json!(sni)); } o.insert("skip-cert-verify".into(), json!(true)); }
         }
         "ss" => {

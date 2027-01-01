@@ -344,7 +344,7 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
         "delete_sub" => { let id = vstr(a,"id"); let sub_name = core.subs().iter().find(|s| vstr(s,"id") == id).map(|s| vstr(s,"name")).ok_or_else(|| "订阅不存在".to_string())?; let before = core.nodes().len(); let removed_ids: HashSet<String> = core.nodes().iter().filter(|n| vstr(n,"subscriptionId") == id).map(|n| vstr(n,"id")).collect(); core.subs_mut().retain(|s| vstr(s,"id") != id); core.nodes_mut().retain(|n| vstr(n,"subscriptionId") != id); let removed = before - core.nodes().len(); for rid in &removed_ids { core.selected.remove(rid); } if core.filters.sub_id.as_deref() == Some(id.as_str()) { core.filters.sub_id = None; } core.save(); core.notify(&format!("已删除订阅「{}」及 {} 个节点", sub_name, removed), "info"); Ok(json!({"removedNodes": removed})) }
         "dedupe_sub" => { let id = vstr(a,"id"); let mut seen = HashSet::new(); let mut remove = HashSet::new(); for n in core.nodes().iter().filter(|n| vstr(n,"subscriptionId") == id) { if !seen.insert(Core::signature(n)) { remove.insert(vstr(n,"id")); } } let cnt = remove.len(); core.nodes_mut().retain(|n| !remove.contains(&vstr(n,"id"))); core.selected.retain(|x| !remove.contains(x)); core.save(); core.notify(&format!("已移除 {} 个重复节点", cnt), "success"); Ok(json!({"removed": cnt})) }
         "dedupe_all" => { let mut seen = HashSet::new(); let mut remove = HashSet::new(); for n in core.nodes() { if !seen.insert(Core::signature(n)) { remove.insert(vstr(n,"id")); } } let cnt = remove.len(); core.nodes_mut().retain(|n| !remove.contains(&vstr(n,"id"))); core.selected.retain(|x| !remove.contains(x)); core.save(); core.notify(&format!("已移除 {} 个重复节点", cnt), if cnt>0{"success"}else{"info"}); Ok(json!({"removed": cnt})) }
-        "remove_low_speed" => { let threshold = { let mut th = vnum(a,"threshold", -1.0); if th < 0.0 { th = vnum(core.settings(),"lowSpeedMBps",0.5); } th }; let remove: HashSet<String> = core.nodes().iter().filter(|n| !vstr(n,"speedError").is_empty() || n.get("speedMBps").and_then(|x| x.as_f64()).map(|s| s < threshold).unwrap_or(false)).map(|n| vstr(n,"id")).collect(); let cnt = remove.len(); core.nodes_mut().retain(|n| !remove.contains(&vstr(n,"id"))); core.selected.retain(|x| !remove.contains(x)); core.save(); core.notify(&format!("已移除 {} 个低速/测速失败节点", cnt), if cnt>0{"success"}else{"info"}); Ok(json!({"removed": cnt})) }
+        "remove_low_speed" => { let threshold = { let mut th = vnum(a,"threshold", -1.0); if th < 0.0 { th = vnum(core.settings(),"lowSpeedMBps",0.5); } th }; let remove: HashSet<String> = core.nodes().iter().filter(|n| (!vstr(n,"speedError").is_empty() && !is_infra_speed_error(&vstr(n,"speedError"))) || n.get("speedMBps").and_then(|x| x.as_f64()).map(|s| s < threshold).unwrap_or(false)).map(|n| vstr(n,"id")).collect(); let cnt = remove.len(); core.nodes_mut().retain(|n| !remove.contains(&vstr(n,"id"))); core.selected.retain(|x| !remove.contains(x)); core.save(); core.notify(&format!("已移除 {} 个低速/测速失败节点", cnt), if cnt>0{"success"}else{"info"}); Ok(json!({"removed": cnt})) }
         "save_config" => { core.save(); Ok(json!(true)) }
         "set_update_repo" => { let v = vstr(a,"value").trim().trim_matches('"').to_string(); if v.is_empty() { return Err("仓库地址不能为空".into()); } core.settings_mut()["updateRepo"] = json!(v); core.save(); core.emit_change(); Ok(json!({"updateRepo": v})) }
         "set_kernel_port" => { let p = clamp(vnum(a,"value",7890.0), 1024.0, 65535.0) as i64; core.settings_mut()["kernelPort"] = json!(p); core.save(); core.emit_change(); Ok(json!({"kernelPort": p})) }
@@ -604,6 +604,12 @@ fn start_country_resolve(state: &Arc<Mutex<Core>>) -> R<Value> {
     Ok(json!({"started": true, "total": total}))
 }
 
+/// Infrastructure errors (kernel session could not start) must never be treated as "node is bad"
+/// and must not trigger automatic node removal.
+fn is_infra_speed_error(e: &str) -> bool {
+    ["内核会话启动失败", "mihomo 启动失败", "mihomo 内核启动超时", "缺少 mihomo", "创建临时目录失败", "写入内核配置失败", "生成 mihomo 配置失败", "启动 mihomo 失败", "无法分配本地端口"].iter().any(|k| e.contains(k))
+}
+
 fn start_speed(state: &Arc<Mutex<Core>>, kind: &str, id: Option<String>) -> R<Value> {
     let (targets, url, timeout_ms, concurrency) = {
         let mut core = state.lock().unwrap();
@@ -643,48 +649,56 @@ fn start_speed(state: &Arc<Mutex<Core>>, kind: &str, id: Option<String>) -> R<Va
         // Round-robin partition: every worker gets its own mihomo instance, mixed-port and controller.
         let chunks: Vec<Vec<Value>> = (0..workers).map(|w| targets.iter().skip(w).step_by(workers).cloned().collect()).collect();
         let mut handles = Vec::new();
+        let infra_prefix = "内核会话启动失败：";
         for chunk in chunks {
             if chunk.is_empty() { continue; }
             let stw = st.clone(); let urlw = url.clone(); let cancelw = cancel.clone();
             handles.push(thread::spawn(move || {
+                let apply = |n: &Value, res: Result<(u64, f64), String>| {
+                    let mut core = stw.lock().unwrap();
+                    if cancelw.load(Ordering::SeqCst) { return; }
+                    if let Some(idx) = core.node_index(&vstr(n, "id")) {
+                        match res {
+                            Ok((_bytes, mbps)) => {
+                                let node = &mut core.nodes_mut()[idx];
+                                node["speedMBps"] = json!((mbps * 100.0).round() / 100.0); node["speedError"] = Value::Null;
+                                if vstr(node, "status") == "untested" { node["status"] = json!("alive"); node["latencyMs"] = Value::Null; }
+                                if let Some(p) = core.speed_progress.as_mut() { p["done"] = json!(vnum(p, "done", 0.0) as i64 + 1); p["ok"] = json!(vnum(p, "ok", 0.0) as i64 + 1); }
+                            }
+                            Err(e) => {
+                                let node = &mut core.nodes_mut()[idx]; node["speedMBps"] = Value::Null; node["speedError"] = json!(e);
+                                if let Some(p) = core.speed_progress.as_mut() { p["done"] = json!(vnum(p, "done", 0.0) as i64 + 1); p["failed"] = json!(vnum(p, "failed", 0.0) as i64 + 1); }
+                            }
+                        }
+                    }
+                    let done = core.speed_progress.as_ref().map(|p| vnum(p, "done", 0.0) as i64).unwrap_or(0);
+                    core.save();
+                    if done % 3 == 0 || done as usize >= total { core.emit_change(); }
+                    core.emit_speed();
+                };
                 let mut session = match KernelSession::start(&chunk, None, true, 8000) {
                     Ok(s) => s,
                     Err(e) => {
-                        let mut core = stw.lock().unwrap();
-                        for n in &chunk {
-                            if let Some(idx) = core.node_index(&vstr(n,"id")) { core.nodes_mut()[idx]["speedError"] = json!(e); }
+                        // One bad node config must not poison the whole chunk: retry node-by-node.
+                        if chunk.len() > 1 {
+                            for n in &chunk {
+                                if cancelw.load(Ordering::SeqCst) { break; }
+                                let res = match KernelSession::start(std::slice::from_ref(n), None, true, 8000) {
+                                    Ok(mut s) => { let r = s.select("np-0").and_then(|_| tester::download_speed(s.port, &urlw, timeout_ms, &cancelw)); s.stop(); r }
+                                    Err(se) => Err(format!("{}{}", infra_prefix, se)),
+                                };
+                                apply(n, res);
+                            }
+                        } else {
+                            for n in &chunk { apply(n, Err(format!("{}{}", infra_prefix, e))); }
                         }
-                        if let Some(p) = core.speed_progress.as_mut() {
-                            p["done"] = json!(vnum(p,"done",0.0) as i64 + chunk.len() as i64);
-                            p["failed"] = json!(vnum(p,"failed",0.0) as i64 + chunk.len() as i64);
-                        }
-                        core.save(); core.emit_speed(); core.emit_change();
                         return;
                     }
                 };
                 for (i, n) in chunk.iter().enumerate() {
                     if cancelw.load(Ordering::SeqCst) { break; }
                     let res = session.select(&format!("np-{}", i)).and_then(|_| tester::download_speed(session.port, &urlw, timeout_ms, &cancelw));
-                    let mut core = stw.lock().unwrap();
-                    if cancelw.load(Ordering::SeqCst) { break; }
-                    if let Some(idx) = core.node_index(&vstr(n,"id")) {
-                        match res {
-                            Ok((_bytes, mbps)) => {
-                                let node = &mut core.nodes_mut()[idx];
-                                node["speedMBps"] = json!((mbps * 100.0).round() / 100.0); node["speedError"] = Value::Null;
-                                if vstr(node,"status") == "untested" { node["status"] = json!("alive"); node["latencyMs"] = Value::Null; }
-                                if let Some(p) = core.speed_progress.as_mut() { p["done"] = json!(vnum(p,"done",0.0) as i64 + 1); p["ok"] = json!(vnum(p,"ok",0.0) as i64 + 1); }
-                            }
-                            Err(e) => {
-                                let node = &mut core.nodes_mut()[idx]; node["speedMBps"] = Value::Null; node["speedError"] = json!(e);
-                                if let Some(p) = core.speed_progress.as_mut() { p["done"] = json!(vnum(p,"done",0.0) as i64 + 1); p["failed"] = json!(vnum(p,"failed",0.0) as i64 + 1); }
-                            }
-                        }
-                    }
-                    let done = core.speed_progress.as_ref().map(|p| vnum(p,"done",0.0) as i64).unwrap_or(0);
-                    core.save();
-                    if done % 3 == 0 || done as usize >= total { core.emit_change(); }
-                    core.emit_speed();
+                    apply(n, res);
                 }
                 session.stop();
             }));
@@ -696,7 +710,7 @@ fn start_speed(state: &Arc<Mutex<Core>>, kind: &str, id: Option<String>) -> R<Va
         if !cancelled && auto_remove && batch {
             // 批量下载测速结束后：移除本批次中测速失败或峰值速度低于低速阈值的节点；单节点测速和取消的批次不删除。
             let threshold = vnum(core.settings(), "lowSpeedMBps", 0.5);
-            let failed: HashSet<String> = core.nodes().iter().filter(|n| target_ids.contains(&vstr(n,"id")) && (!vstr(n,"speedError").is_empty() || n.get("speedMBps").and_then(|x| x.as_f64()).map(|s| s < threshold).unwrap_or(false))).map(|n| vstr(n,"id")).collect();
+            let failed: HashSet<String> = core.nodes().iter().filter(|n| target_ids.contains(&vstr(n,"id")) && ((!vstr(n,"speedError").is_empty() && !is_infra_speed_error(&vstr(n,"speedError"))) || n.get("speedMBps").and_then(|x| x.as_f64()).map(|s| s < threshold).unwrap_or(false))).map(|n| vstr(n,"id")).collect();
             removed_count = failed.len() as i64;
             if removed_count > 0 { core.nodes_mut().retain(|n| !failed.contains(&vstr(n,"id"))); core.selected.retain(|x| !failed.contains(x)); }
         }

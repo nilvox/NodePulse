@@ -262,7 +262,15 @@ fn parse_quantumultx(text: &str) -> Vec<ParsedNode> {
             }
             "vmess" => {
                 params.insert("uuid".into(), json!(get("password")));
-                let m = get("method"); params.insert("scy".into(), json!(if m.is_empty() { "auto".to_string() } else { m }));
+                let m = get("method");
+                let scy = match m.trim().to_lowercase().as_str() {
+                    "" | "auto" => "auto".to_string(),
+                    "aes-128-gcm" => "aes-128-gcm".to_string(),
+                    "chacha20-poly1305" | "chacha20-ietf-poly1305" | "chacha20" => "chacha20-poly1305".to_string(),
+                    "none" => "none".to_string(),
+                    _ => "auto".to_string(),
+                };
+                params.insert("scy".into(), json!(scy));
                 if obfs == "ws" || obfs == "wss" { network = "ws".into(); tls = tls || obfs == "wss"; }
                 if get("tls-verification") == "true" || !get("tls-host").is_empty() { tls = true; }
                 if !get("tls-host").is_empty() { sni = Some(get("tls-host")); }
