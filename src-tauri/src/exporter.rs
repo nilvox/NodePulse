@@ -4,6 +4,10 @@ use serde_json::{json, Map, Value};
 fn q(n: &Value, k: &str) -> String {
     n.get("params").and_then(|p| p.get(k)).map(|v| match v { Value::String(s)=>s.clone(), Value::Null=>String::new(), x=>x.to_string() }).unwrap_or_default()
 }
+fn qa(n: &Value, keys: &[&str]) -> String {
+    for k in keys { let v = q(n, k); if !v.is_empty() && v != "none" { return v; } }
+    String::new()
+}
 fn host_port(n: &Value) -> (String, u16) {
     (vstr(n,"host"), vnum(n,"port",0.0) as u16)
 }
@@ -37,21 +41,23 @@ pub fn proxy_object(n: &Value, name: &str) -> Value {
     o.insert("server".into(), json!(server)); o.insert("port".into(), json!(port));
     match p.as_str() {
         "vless" => {
-            o.insert("uuid".into(), json!(q(n,"uuid"))); o.insert("udp".into(), json!(true));
+            o.insert("uuid".into(), json!(qa(n, &["uuid","id"]))); o.insert("udp".into(), json!(true));
             let flow = q(n,"flow"); if !flow.is_empty() { o.insert("flow".into(), json!(flow)); }
             if vbool(n,"tls",false) { o.insert("tls".into(), json!(true)); if !sni.is_empty() { o.insert("servername".into(), json!(sni)); } o.insert("skip-cert-verify".into(), json!(true)); }
-            if let Some(r) = n.get("params").and_then(|x| x.get("publicKey")).and_then(|x| x.as_str()) {
-                o.insert("reality-opts".into(), json!({"public-key": r, "short-id": q(n,"shortId")}));
-                o.insert("client-fingerprint".into(), json!(if q(n,"fp").is_empty() { "chrome".to_string() } else { q(n,"fp") }));
+            let pk = qa(n, &["publicKey","pbk"]);
+            if !pk.is_empty() {
+                o.insert("reality-opts".into(), json!({"public-key": pk, "short-id": qa(n, &["shortId","sid"])}));
+                let fpv = { let f = q(n,"fp"); if f.is_empty() { "chrome".to_string() } else { f } };
+                o.insert("client-fingerprint".into(), json!(fpv));
             }
         }
         "vmess" => {
-            o.insert("uuid".into(), json!(q(n,"uuid"))); o.insert("alterId".into(), json!(q(n,"aid").parse::<i64>().unwrap_or(0)));
+            o.insert("uuid".into(), json!(qa(n, &["uuid","id"]))); o.insert("alterId".into(), json!(qa(n, &["aid","alterId"]).parse::<i64>().unwrap_or(0)));
             o.insert("cipher".into(), json!(normalize_vmess_cipher(&q(n, "scy"))));
             if vbool(n,"tls",false) { o.insert("tls".into(), json!(true)); if !sni.is_empty() { o.insert("servername".into(), json!(sni)); } o.insert("skip-cert-verify".into(), json!(true)); }
         }
         "ss" => {
-            o.insert("cipher".into(), json!(q(n,"method"))); o.insert("password".into(), json!(q(n,"password"))); o.insert("udp".into(), json!(true));
+            o.insert("cipher".into(), json!(qa(n, &["method","cipher"]))); o.insert("password".into(), json!(q(n,"password"))); o.insert("udp".into(), json!(true));
         }
         "trojan" => {
             o.insert("password".into(), json!(q(n,"password"))); if !sni.is_empty() { o.insert("sni".into(), json!(sni)); } o.insert("skip-cert-verify".into(), json!(true)); o.insert("udp".into(), json!(true));
@@ -84,6 +90,20 @@ pub fn proxy_object(n: &Value, name: &str) -> Value {
     } else if net == "h2" {
         o.insert("network".into(), json!("h2"));
         o.insert("h2-opts".into(), json!({"host": if host.is_empty() { vec![] } else { vec![host] }, "path": path}));
+    } else if net == "http" {
+        o.insert("network".into(), json!("http"));
+        let mut hp = Map::new();
+        hp.insert("method".into(), json!("GET"));
+        hp.insert("path".into(), json!([if path.is_empty() { "/".to_string() } else { path.clone() }]));
+        if !host.is_empty() { hp.insert("headers".into(), json!({"Host": [host.clone()]})); }
+        o.insert("http-opts".into(), Value::Object(hp));
+    } else if net == "xhttp" {
+        o.insert("network".into(), json!("xhttp"));
+        let mut xo = Map::new();
+        if !path.is_empty() { xo.insert("path".into(), json!(path)); }
+        if !host.is_empty() { xo.insert("host".into(), json!(host)); }
+        let md = q(n, "mode"); xo.insert("mode".into(), json!(if md.is_empty() { "auto".to_string() } else { md }));
+        o.insert("xhttp-opts".into(), Value::Object(xo));
     }
     Value::Object(o)
 }
@@ -142,23 +162,83 @@ pub fn render_clash(nodes: &[Value], preset: &str) -> String {
 }
 pub fn render_singbox(nodes: &[Value], mixed: bool) -> String {
     let mut outbounds = Vec::new();
-    for (i,n) in nodes.iter().enumerate() {
-        let p = vstr(n,"protocol").to_lowercase();
+    for (i, n) in nodes.iter().enumerate() {
+        let p = vstr(n, "protocol").to_lowercase();
         let (server, port) = host_port(n);
-        let typ = match p.as_str() { "ss" => "shadowsocks", x => x };
+        let typ = match p.as_str() { "ss" => "shadowsocks", "socks5" | "socks" => "socks", x => x };
         let mut o = Map::new();
         o.insert("type".into(), json!(typ)); o.insert("tag".into(), json!(format!("np-{}", i)));
         o.insert("server".into(), json!(server)); o.insert("server_port".into(), json!(port));
-        if p == "ss" { o.insert("method".into(), json!(q(n,"method"))); o.insert("password".into(), json!(q(n,"password"))); }
-        if p == "vless" || p == "vmess" || p == "tuic" { o.insert("uuid".into(), json!(q(n,"uuid"))); }
-        if p == "trojan" || p == "hysteria2" || p == "anytls" || p == "tuic" { o.insert("password".into(), json!(q(n,"password"))); }
-        if vbool(n,"tls",false) {
-            let sni = vstr(n,"sni");
-            let mut tls = Map::new(); tls.insert("enabled".into(), json!(true)); if !sni.is_empty() { tls.insert("server_name".into(), json!(sni)); } tls.insert("insecure".into(), json!(true));
+        match p.as_str() {
+            "ss" => { o.insert("method".into(), json!(qa(n, &["method","cipher"]))); o.insert("password".into(), json!(q(n, "password"))); }
+            "vless" => {
+                o.insert("uuid".into(), json!(qa(n, &["uuid","id"])));
+                let flow = q(n, "flow"); if !flow.is_empty() { o.insert("flow".into(), json!(flow)); }
+            }
+            "vmess" => {
+                o.insert("uuid".into(), json!(qa(n, &["uuid","id"])));
+                o.insert("security".into(), json!(normalize_vmess_cipher(&q(n, "scy"))));
+                let aid = qa(n, &["aid","alterId"]); if !aid.is_empty() { o.insert("alter_id".into(), json!(aid.parse::<i64>().unwrap_or(0))); }
+            }
+            "trojan" | "hysteria2" | "anytls" => { o.insert("password".into(), json!(q(n, "password"))); }
+            "hysteria" => { o.insert("password".into(), json!(q(n, "password"))); }
+            "tuic" => {
+                o.insert("uuid".into(), json!(qa(n, &["uuid","id"])));
+                o.insert("password".into(), json!(q(n, "password")));
+                let cc = q(n, "congestion_control"); if !cc.is_empty() { o.insert("congestion_control".into(), json!(cc)); }
+                let urm = q(n, "udp_relay_mode"); if !urm.is_empty() { o.insert("udp_relay_mode".into(), json!(urm)); }
+            }
+            "socks5" | "socks" | "http" => {
+                let u = q(n, "username"); let pw = q(n, "password");
+                if p.starts_with("socks") { o.insert("version".into(), json!("5")); }
+                if !u.is_empty() { o.insert("username".into(), json!(u)); }
+                if !pw.is_empty() { o.insert("password".into(), json!(pw)); }
+            }
+            _ => {}
+        }
+        let sec = q(n, "security").to_lowercase();
+        let pk = qa(n, &["publicKey", "pbk"]);
+        let is_reality = sec == "reality" || !pk.is_empty();
+        if vbool(n, "tls", false) || is_reality || matches!(p.as_str(), "hysteria2" | "tuic" | "anytls") {
+            let sni = vstr(n, "sni");
+            let mut tls = Map::new();
+            tls.insert("enabled".into(), json!(true));
+            if !sni.is_empty() { tls.insert("server_name".into(), json!(sni)); }
+            tls.insert("insecure".into(), json!(true));
+            let alpn = q(n, "alpn");
+            if !alpn.is_empty() { let list: Vec<String> = alpn.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(); if !list.is_empty() { tls.insert("alpn".into(), json!(list)); } }
+            if is_reality && !pk.is_empty() {
+                tls.insert("reality".into(), json!({"enabled": true, "public_key": pk, "short_id": qa(n, &["shortId","sid"])}));
+            }
             o.insert("tls".into(), Value::Object(tls));
         }
         let net = crate::core::Core::node_transport(n);
-        if net == "ws" || net == "grpc" { let mut t = Map::new(); t.insert("type".into(), json!(net)); let path = q(n,"path"); if !path.is_empty() { t.insert("path".into(), json!(path)); } o.insert("transport".into(), Value::Object(t)); }
+        let mut tr = Map::new();
+        match net.as_str() {
+            "ws" => {
+                tr.insert("type".into(), json!("ws"));
+                let path = q(n, "path"); if !path.is_empty() { tr.insert("path".into(), json!(path)); }
+                let hosth = q(n, "host"); if !hosth.is_empty() { tr.insert("headers".into(), json!({"Host": hosth})); }
+            }
+            "grpc" => {
+                tr.insert("type".into(), json!("grpc"));
+                let sn = q(n, "serviceName"); let pth = q(n, "path");
+                let name = if !sn.is_empty() { sn } else { pth };
+                if !name.is_empty() { tr.insert("service_name".into(), json!(name)); }
+            }
+            "http" | "h2" => {
+                tr.insert("type".into(), json!("http"));
+                let path = q(n, "path"); if !path.is_empty() { tr.insert("path".into(), json!(path)); }
+                let hosth = q(n, "host"); if !hosth.is_empty() { tr.insert("host".into(), json!([hosth])); }
+            }
+            "httpupgrade" => {
+                tr.insert("type".into(), json!("httpupgrade"));
+                let path = q(n, "path"); if !path.is_empty() { tr.insert("path".into(), json!(path)); }
+                let hosth = q(n, "host"); if !hosth.is_empty() { tr.insert("host".into(), json!(hosth)); }
+            }
+            _ => {}
+        }
+        if !tr.is_empty() { o.insert("transport".into(), Value::Object(tr)); }
         outbounds.push(Value::Object(o));
     }
     let mut tags: Vec<String> = (0..nodes.len()).map(|i| format!("np-{}", i)).collect();
@@ -173,6 +253,7 @@ pub fn render_singbox(nodes: &[Value], mixed: bool) -> String {
     root.insert("route".into(), json!({"auto_detect_interface":true,"final":"proxy"}));
     serde_json::to_string_pretty(&Value::Object(root)).unwrap_or_default()
 }
+
 pub fn export_nodes(core: &crate::core::Core, format: &str, scope: &str, preset: &str) -> Result<Value, String> {
     let f = match format.to_lowercase().as_str() { "yaml"=>"clash","v2ray"=>"base64","uri"=>"txt","sing-box"=>"singbox","sing-box-mixed"=>"singbox-mixed",x=>x }.to_string();
     if !["txt","base64","clash","singbox","singbox-mixed"].contains(&f.as_str()) { return Err("未知导出格式".into()); }

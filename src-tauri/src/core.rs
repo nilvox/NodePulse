@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
-pub const APP_VERSION: &str = "0.7.17";
+pub const APP_VERSION: &str = "0.7.18";
 pub const DEFAULT_UPDATE_REPO: &str = "nilvox/NodePulse";
 pub const DEFAULT_CONVERT_PORT: u16 = 25500;
 pub const DEFAULT_TEST_URL: &str = "https://cp.cloudflare.com/generate_204";
@@ -249,9 +249,9 @@ impl Core {
     }
     pub fn node_transport(n: &Value) -> String {
         let p = n.get("params").cloned().unwrap_or(json!({}));
-        let mut t = [vstr(&p,"network"), n.get("rawClash").map(|x| vstr(x,"network")).unwrap_or_default(),
+        let mut t = [vstr(&p,"network"), vstr(&p,"net"), n.get("rawClash").map(|x| vstr(x,"network")).unwrap_or_default(),
             n.get("rawOutbound").and_then(|x| x.get("transport")).map(|x| vstr(x,"type")).unwrap_or_default()]
-            .into_iter().find(|x| !x.is_empty()).unwrap_or_default();
+            .into_iter().find(|x| !x.is_empty() && x.to_lowercase() != "none").unwrap_or_default();
         if t.is_empty() {
             t = if ["hysteria","hysteria2","tuic"].contains(&vstr(n,"protocol").to_lowercase().as_str()) { "quic".into() } else { "tcp".into() };
         }

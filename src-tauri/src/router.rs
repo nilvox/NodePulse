@@ -52,6 +52,10 @@ pub fn preferred_kernel(n: &Value, has_singbox: bool, has_xray: bool) -> (String
             return ("xray".into(), true, "VLESS/REALITY/Vision/XHTTP 特化路由到 Xray".into());
         }
     }
+    if has_singbox && matches!(proto.as_str(), "vless" | "vmess" | "trojan") {
+        let net = n.get("params").and_then(|p| p.get("network").or_else(|| p.get("net"))).and_then(|x| x.as_str()).unwrap_or("").to_lowercase();
+        if net == "httpupgrade" { return ("sing-box".into(), true, "HTTPUpgrade 传输由 sing-box 执行".into()); }
+    }
     // sing-box 原生优势协议优先交给 sing-box（mihomo / Xray 不支持或兼容性较差）。
     if has_singbox && matches!(proto.as_str(), "hysteria2" | "tuic" | "anytls") {
         if let Some(r) = combo_unsupported(n) { return ("none".into(), false, r); }

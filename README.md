@@ -2,9 +2,9 @@
 
 > 轻量、现代的 Windows 桌面代理节点管理工具：订阅导入与测速、多协议内核推送、局域网订阅分享、双引擎订阅转换。基于 Tauri 2 + Rust 构建，界面为原生前端。
 
-当前版本：**v0.7.17**　平台：Windows 10/11 x64（WebView2）
+当前版本：**v0.7.18**　平台：Windows 10/11 x64（WebView2）
 
-[![Release](https://img.shields.io/badge/release-v0.7.17-blue)](https://github.com/nilvox/NodePulse/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.7.18-blue)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Built with Tauri](https://img.shields.io/badge/Tauri-2-24C8DB)](https://tauri.app/)
 
@@ -27,8 +27,8 @@
 
 | 包 | 说明 |
 | --- | --- |
-| `NodePulse_0.7.17_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
-| `NodePulse-0.7.17-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
+| `NodePulse_0.7.18_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
+| `NodePulse-0.7.18-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
 
 > 便携包已包含运行所需的协议内核、转换引擎、文档与自检清单，不包含任何用户数据、订阅或节点。
 
@@ -184,7 +184,7 @@ npm run build
 构建产物位于：
 
 - `src-tauri/target/release/nodepulse.exe`
-- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.17_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.18_x64-setup.exe`
 
 > 仓库中不包含体积较大的第三方内核二进制，构建前请从 Release 便携包中提取 `resources/` 目录，或从各上游项目获取对应版本。模块版本以 `src-tauri/src/modules.rs` 为准。
 
@@ -198,6 +198,17 @@ npm run build
 - **README 截图脱敏**：所有预览截图均使用合成演示数据生成（文档保留 IP `203.0.113.x`、`demo.example.com`、随机演示令牌），不来自任何真实用户环境。
 
 ---
+
+## v0.7.18 更新（节点解析 / 转换 / 测速 深度审计修复，参考 v2rayN 真连接检测思路）
+
+1. **VMess 订阅解析丢 uuid/transport**：`vmess://` 解析直接把 `id/net` 写入 params，导出/测速读 `uuid/network` 得到空值 → vmess 全部不可用。现规范化 `uuid/aid/scy/network/headerType/security`。
+2. **VLESS REALITY 丢 reality-opts**：URI 解析写入 `pbk/sid`，mihomo 导出只认 `publicKey/shortId` → 2051 个 reality 节点推送内核/下载测速配置缺 REALITY。现解析时双写 `publicKey/shortId` 并在导出端兼容 `pbk/sid` 别名。
+3. **节点转换缺传输层**：VLESS/VMess/Trojan 的 URI `type=httpupgrade/xhttp/http/raw` 之前被丢弃；现 `network` 保留任意传输值，mihomo 补 `xhttp-opts`、`http-opts`，sing-box 渲染重写（ws Host 头 / grpc service_name / http / httpupgrade / REALITY / flow / vmess security / alpn / tuic 字段），HTTPUpgrade 节点路由到 sing-box 测试。
+4. **Xray 26 真连接延迟测试**：vless 出站结构修正为 Xray 26 flat settings；vmess/trojan/shadowsocks 同步 flat settings（旧 vnext/servers 结构在 Xray 26 已被移除）；捕获 stdout+stderr 让错误带出 Xray 原文。
+5. **测延迟探测修复**：TLS 探测 SNI 改用节点 `sni`（之前用服务器地址，CDN 节点握手必败）；域名解析尝试全部 A/AAAA 地址而非只用第一个；IPv6 节点用 `SocketAddr::new` 构造（之前 `ip:port` 字符串对 IPv6 全部「地址无效」）。
+6. **sing-box 测试错误可见**：stdout+stderr 落盘并在启动失败时显示内核原文。
+
+实测（fixture 251 个多协议样本）：测延迟 alive 从 29 → 59；Xray 实测不再报配置错误（剩余错误是节点连不上的真实 timeout）；下载测速成功节点中出现 VMess（修复前 vmess 因缺 uuid 全部失败）；v2rayN 截图里“操作超时/延迟”对应的节点本身连接超时，NodePulse 现同样给出真实结果。
 
 ## v0.7.17 更新（专业工具全量审计）
 

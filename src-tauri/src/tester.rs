@@ -4,21 +4,29 @@ use std::io::Read;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant};
 
-pub fn resolve(host: &str, timeout_ms: u64) -> Option<String> {
+pub fn resolve_all(host: &str) -> Vec<String> {
     let h = host.trim().trim_start_matches('[').trim_end_matches(']');
-    if h.parse::<std::net::IpAddr>().is_ok() { return Some(h.to_string()); }
-    let addrs: Vec<SocketAddr> = (h, 0u16).to_socket_addrs().ok()?.collect();
-    let _ = timeout_ms;
-    addrs.first().map(|a| a.ip().to_string())
+    if h.parse::<std::net::IpAddr>().is_ok() { return vec![h.to_string()]; }
+    let addrs: Vec<SocketAddr> = (h, 0u16).to_socket_addrs().map(|it| it.collect()).unwrap_or_default();
+    let mut out: Vec<String> = Vec::new();
+    for a in addrs { let ip = a.ip().to_string(); if !out.contains(&ip) { out.push(ip); } }
+    out
+}
+pub fn resolve(host: &str, _timeout_ms: u64) -> Option<String> {
+    resolve_all(host).into_iter().next()
+}
+fn sock_addr(ip: &str, port: u16) -> Result<SocketAddr, String> {
+    let ipa: std::net::IpAddr = ip.parse().map_err(|_| "地址无效".to_string())?;
+    Ok(SocketAddr::new(ipa, port))
 }
 fn tcp_probe(ip: &str, port: u16, timeout: Duration) -> Result<u64, String> {
-    let addr: SocketAddr = format!("{}:{}", ip, port).parse().map_err(|_| "地址无效".to_string())?;
+    let addr = sock_addr(ip, port)?;
     let started = Instant::now();
     TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("TCP 连接失败：{}", e))?;
     Ok(started.elapsed().as_millis().max(1) as u64)
 }
 fn tls_probe(host: &str, ip: &str, port: u16, timeout: Duration) -> Result<u64, String> {
-    let addr: SocketAddr = format!("{}:{}", ip, port).parse().map_err(|_| "地址无效".to_string())?;
+    let addr = sock_addr(ip, port)?;
     let started = Instant::now();
     let stream = TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("TCP 连接失败：{}", e))?;
     let _ = stream.set_read_timeout(Some(timeout)); let _ = stream.set_write_timeout(Some(timeout));
@@ -32,7 +40,7 @@ fn udp_probe(ip: &str, port: u16, timeout: Duration) -> Result<u64, String> {
     let _ = sock.set_read_timeout(Some(timeout));
     let started = Instant::now();
     let mut packet = [0u8; 1200]; packet[0] = 0xc0; packet[1] = 0x0a; packet[5] = 8; packet[14] = 8;
-    sock.send_to(&packet, format!("{}:{}", ip, port)).map_err(|e| format!("UDP 发送失败：{}", e))?;
+    sock.send_to(&packet, sock_addr(ip, port)?).map_err(|e| format!("UDP 发送失败：{}", e))?;
     let mut buf = [0u8; 2048];
     match sock.recv_from(&mut buf) {
         Ok(_) => Ok(started.elapsed().as_millis().max(1) as u64),
@@ -44,17 +52,24 @@ pub fn run_node_test(node: &Value, mode: &str, timeout_ms: u64) -> Value {
     let port = crate::core::vnum(node, "port", 0.0) as u16;
     if port == 0 { return json!({"status":"failed","latencyMs":null,"error":"端口无效","ip":null}); }
     let timeout = Duration::from_millis(timeout_ms.clamp(500, 15000));
-    let ip = match resolve(&host, timeout_ms) { Some(x) => x, None => return json!({"status":"failed","latencyMs":null,"error":"域名解析失败","ip":null}) };
-    let started = Instant::now();
-    let res = match mode {
-        "tls" => tls_probe(&host, &ip, port, timeout),
-        "quic" | "udp" => udp_probe(&ip, port, timeout),
-        _ => tcp_probe(&ip, port, timeout),
-    };
-    match res {
-        Ok(ms) => json!({"status":"alive","latencyMs":ms,"error":null,"ip":ip,"lastTestedAt":crate::core::now_ms()}),
-        Err(e) => json!({"status":"failed","latencyMs":null,"error":e,"ip":ip,"lastTestedAt":crate::core::now_ms()}),
+    let ips = resolve_all(&host);
+    if ips.is_empty() { return json!({"status":"failed","latencyMs":null,"error":"域名解析失败","ip":null}); }
+    let sni = { let s = vstr(node, "sni"); if s.is_empty() { host.clone() } else { s } };
+    let mut last_ip = ips[0].clone();
+    let mut last_err = String::new();
+    for ip in ips.iter() {
+        last_ip = ip.clone();
+        let res = match mode {
+            "tls" => tls_probe(&sni, ip, port, timeout),
+            "quic" | "udp" => udp_probe(ip, port, timeout),
+            _ => tcp_probe(ip, port, timeout),
+        };
+        match res {
+            Ok(ms) => return json!({"status":"alive","latencyMs":ms,"error":null,"ip":ip,"lastTestedAt":crate::core::now_ms()}),
+            Err(e) => last_err = e,
+        }
     }
+    json!({"status":"failed","latencyMs":null,"error":if last_err.is_empty() { "连接失败".to_string() } else { last_err },"ip":last_ip,"lastTestedAt":crate::core::now_ms()})
 }
 
 pub fn download_speed(proxy_port: u16, url: &str, timeout_ms: u64, cancel: &std::sync::atomic::AtomicBool) -> Result<(u64, f64), String> {
@@ -93,12 +108,13 @@ pub fn run_singbox_test(node: &Value, exe: &std::path::Path, url: &str, timeout_
     if std::fs::write(&cfg_path, serde_json::to_vec(&v).unwrap_or_default()).is_err() { return json!({"status":"failed","latencyMs":null,"error":"写入 sing-box 配置失败","ip":null}); }
 
 
-    let mut cmd = Command::new(exe); cmd.arg("run").arg("-c").arg(&cfg_path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let err_path = dir.join("sb.err"); let err_file = std::fs::File::create(&err_path).ok(); let out_file = err_file.as_ref().and_then(|f| f.try_clone().ok());
+    let mut cmd = Command::new(exe); cmd.arg("run").arg("-c").arg(&cfg_path).stdin(Stdio::null()).stdout(out_file.map(Stdio::from).unwrap_or_else(Stdio::null)).stderr(err_file.map(Stdio::from).unwrap_or_else(Stdio::null));
     #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x08000000); }
     let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => return json!({"status":"failed","latencyMs":null,"error":format!("启动 sing-box 失败：{e}"),"ip":null}) };
     let mut up = false; let wait = Instant::now();
     while wait.elapsed() < Duration::from_secs(5) { if TcpStream::connect_timeout(&format!("127.0.0.1:{}",port).parse().unwrap(), Duration::from_millis(120)).is_ok() { up = true; break; } if let Ok(Some(_)) = child.try_wait() { break; } std::thread::sleep(Duration::from_millis(120)); }
-    let result = if !up { Err("sing-box 启动失败或配置不合法".to_string()) } else {
+    let result = if !up { let detail = std::fs::read_to_string(&err_path).unwrap_or_default(); let lines: Vec<String> = detail.lines().filter(|l| !l.trim().is_empty()).rev().take(2).map(|l| l.trim().to_string()).collect::<Vec<_>>().into_iter().rev().collect(); let detail = lines.join(" | "); Err(if detail.is_empty() { "sing-box 启动失败或配置不合法".to_string() } else { format!("sing-box 启动失败：{}", detail.chars().take(220).collect::<String>()) }) } else {
         let cancel = std::sync::atomic::AtomicBool::new(false);
         download_speed(port, url, timeout_ms.clamp(3000, 10000), &cancel).map(|(_, _)| started.elapsed().as_millis().max(1) as u64)
     };
@@ -128,23 +144,25 @@ pub fn run_xray_test(node: &Value, exe: &std::path::Path, url: &str, timeout_ms:
         stream.insert("realitySettings".into(), json!({"serverName": sni, "fingerprint": fp, "publicKey": pbk, "shortId": sid, "spiderX": "/"}));
     } else if !sni.is_empty() { stream.insert("tlsSettings".into(), json!({"serverName": sni, "allowInsecure": true})); }
     if net == "ws" { stream.insert("wsSettings".into(), json!({"path": g("path"), "headers": if g("host").is_empty() { json!({}) } else { json!({"Host": g("host")}) }})); }
+    if net == "grpc" { let sn = { let x = g("serviceName"); if x.is_empty() { g("path") } else { x } }; stream.insert("grpcSettings".into(), json!({"serviceName": sn})); }
+    if net == "xhttp" { let mut xo = serde_json::Map::new(); let pth = g("path"); if !pth.is_empty() { xo.insert("path".into(), json!(pth)); } let hh = g("host"); if !hh.is_empty() { xo.insert("host".into(), json!(hh)); } let md = g("mode"); if !md.is_empty() { xo.insert("mode".into(), json!(md)); } stream.insert("xhttpSettings".into(), Value::Object(xo)); }
     let out = match proto.as_str() {
-        "vless" => { let mut u = serde_json::Map::new(); u.insert("address".into(), json!(host)); u.insert("port".into(), json!(port)); u.insert("id".into(), json!(g("uuid"))); u.insert("encryption".into(), json!("none")); let fl = g("flow"); if !fl.is_empty() { u.insert("flow".into(), json!(fl)); } json!({"tag":"proxy","protocol":"vless","settings":Value::Object(u),"streamSettings":stream}) }
-        "vmess" => json!({"tag":"proxy","protocol":"vmess","settings":{"vnext":[{"address":host,"port":port,"users":[{"id":g("uuid"),"alterId":g("aid").parse::<i64>().unwrap_or(0),"security":"auto"}]}]},"streamSettings":stream}),
-        "trojan" => json!({"tag":"proxy","protocol":"trojan","settings":{"servers":[{"address":host,"port":port,"password":g("password")}]},"streamSettings":stream}),
-        "ss" => json!({"tag":"proxy","protocol":"shadowsocks","settings":{"servers":[{"address":host,"port":port,"method":g("method"),"password":g("password")}]},"streamSettings":stream}),
+        "vless" => { let mut u = serde_json::Map::new(); u.insert("address".into(), json!(host)); u.insert("port".into(), json!(port)); let mut uu = g("uuid"); if uu.is_empty() { uu = g("id"); } u.insert("id".into(), json!(uu)); u.insert("encryption".into(), json!("none")); let fl = g("flow"); if !fl.is_empty() { u.insert("flow".into(), json!(fl)); } json!({"tag":"proxy","protocol":"vless","settings":Value::Object(u),"streamSettings":stream}) }
+        "vmess" => { let mut vu = g("uuid"); if vu.is_empty() { vu = g("id"); } let sec = match g("scy").to_lowercase().as_str() { "chacha20-ietf-poly1305" | "chacha20" => "chacha20-poly1305".to_string(), "" => "auto".to_string(), x => x.to_string() }; json!({"tag":"proxy","protocol":"vmess","settings":{"address":host,"port":port,"id":vu,"alterId":g("aid").parse::<i64>().unwrap_or(0),"security":sec},"streamSettings":stream}) },
+        "trojan" => json!({"tag":"proxy","protocol":"trojan","settings":{"address":host,"port":port,"password":g("password")},"streamSettings":stream}),
+        "ss" => json!({"tag":"proxy","protocol":"shadowsocks","settings":{"address":host,"port":port,"method":g("method"),"password":g("password")},"streamSettings":stream}),
         _ => return json!({"status":"failed","latencyMs":null,"error":"Xray 执行器暂不支持该协议","ip":null}),
     };
     let cfg = json!({"log":{"loglevel":"warning"},"inbounds":[{"listen":"127.0.0.1","port":port_in,"protocol":"http","settings":{"timeout":0}}],"outbounds":[out,{"tag":"direct","protocol":"freedom","settings":{}}]});
     let dir = std::env::temp_dir().join(format!("np-xr-{}", uuid::Uuid::new_v4())); let _ = std::fs::create_dir_all(&dir); let cfg_path = dir.join("config.json");
     if std::fs::write(&cfg_path, serde_json::to_vec(&cfg).unwrap_or_default()).is_err() { return json!({"status":"failed","latencyMs":null,"error":"写入 Xray 配置失败","ip":null}); }
-    let err_path = dir.join("xray.err"); let err_file = std::fs::File::create(&err_path).ok();
-    let mut cmd = Command::new(exe); cmd.arg("run").arg("-c").arg(&cfg_path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(err_file.map(Stdio::from).unwrap_or_else(Stdio::null));
+    let err_path = dir.join("xray.err"); let err_file = std::fs::File::create(&err_path).ok(); let out_file = err_file.as_ref().and_then(|f| f.try_clone().ok());
+    let mut cmd = Command::new(exe); cmd.arg("run").arg("-c").arg(&cfg_path).stdin(Stdio::null()).stdout(out_file.map(Stdio::from).unwrap_or_else(Stdio::null)).stderr(err_file.map(Stdio::from).unwrap_or_else(Stdio::null));
     #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x08000000); }
     let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => return json!({"status":"failed","latencyMs":null,"error":format!("启动 Xray 失败：{e}"),"ip":null}) };
     let mut up = false; let started = Instant::now();
     while started.elapsed() < Duration::from_secs(5) { if TcpStream::connect_timeout(&format!("127.0.0.1:{}",port_in).parse().unwrap(), Duration::from_millis(120)).is_ok() { up = true; break; } if let Ok(Some(_)) = child.try_wait() { break; } std::thread::sleep(Duration::from_millis(120)); }
-    let result = if !up { let detail = std::fs::read_to_string(&err_path).unwrap_or_default().trim().chars().take(260).collect::<String>(); Err(if detail.is_empty() { "Xray 启动失败或配置不合法".into() } else { format!("Xray 启动失败：{}", detail) }) } else { let cancel = std::sync::atomic::AtomicBool::new(false); download_speed(port_in, url, timeout_ms.clamp(3000,10000), &cancel).map(|_| started.elapsed().as_millis().max(1) as u64) };
+    let result = if !up { let raw = std::fs::read_to_string(&err_path).unwrap_or_default(); let detail = raw.lines().filter(|l| !l.trim().is_empty()).rev().take(2).map(|l| l.trim().to_string()).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ").chars().take(260).collect::<String>(); Err(if detail.is_empty() { "Xray 启动失败或配置不合法".into() } else { format!("Xray 启动失败：{}", detail) }) } else { let cancel = std::sync::atomic::AtomicBool::new(false); download_speed(port_in, url, timeout_ms.clamp(3000,10000), &cancel).map(|_| started.elapsed().as_millis().max(1) as u64) };
     let _ = child.kill(); let _ = child.wait(); let _ = std::fs::remove_dir_all(&dir);
     match result { Ok(ms) => json!({"status":"alive","latencyMs":ms,"error":null,"ip":null,"lastTestedAt":crate::core::now_ms()}), Err(e) => json!({"status":"failed","latencyMs":null,"error":e,"ip":null,"lastTestedAt":crate::core::now_ms()}) }
 }

@@ -78,10 +78,28 @@ fn parse_vmess(raw: &str) -> Option<ParsedNode> {
     let port: u16 = s("port").parse().ok()?;
     if host.is_empty() || port == 0 { return None; }
     let mut p = Map::new();
-    for k in ["id","aid","scy","net","type","host","path","tls","sni","alpn","fp","encryption"] {
-        if let Some(x) = v.get(k) { p.insert(k.to_string(), x.clone()); }
-    }
-    let tls = matches!(s("tls").as_str(), "tls" | "reality");
+    // Canonical internal parameter names (the vmess:// JSON uses id/net/scy; exporters expect uuid/network/scy).
+    let uuid = s("id"); if !uuid.is_empty() { p.insert("uuid".into(), json!(uuid)); }
+    let aid = s("aid"); if !aid.is_empty() { p.insert("aid".into(), json!(aid)); }
+    let scy = s("scy");
+    let scy_norm = match scy.trim().to_lowercase().as_str() {
+        "" | "auto" => "auto".to_string(),
+        "aes-128-gcm" => "aes-128-gcm".to_string(),
+        "chacha20-poly1305" | "chacha20-ietf-poly1305" | "chacha20" => "chacha20-poly1305".to_string(),
+        "none" => "none".to_string(), "zero" => "zero".to_string(), _ => "auto".to_string(),
+    };
+    p.insert("scy".into(), json!(scy_norm));
+    let net = s("net"); if !net.is_empty() { p.insert("network".into(), json!(net)); }
+    let hdr = s("type"); if !hdr.is_empty() && hdr != "none" { p.insert("headerType".into(), json!(hdr)); }
+    let hosth = s("host"); if !hosth.is_empty() { p.insert("host".into(), json!(hosth)); }
+    let path = s("path"); if !path.is_empty() { p.insert("path".into(), json!(path)); }
+    let sni_p = s("sni"); if !sni_p.is_empty() { p.insert("sni".into(), json!(sni_p)); }
+    let alpn = s("alpn"); if !alpn.is_empty() { p.insert("alpn".into(), json!(alpn)); }
+    let fp = s("fp"); if !fp.is_empty() { p.insert("fp".into(), json!(fp)); }
+    let enc = s("encryption"); if !enc.is_empty() { p.insert("encryption".into(), json!(enc)); }
+    let tls_s = s("tls");
+    if tls_s == "tls" || tls_s == "reality" || tls_s == "true" { p.insert("security".into(), json!(if tls_s == "reality" { "reality" } else { "tls" })); }
+    let tls = matches!(tls_s.as_str(), "tls" | "reality" | "true");
     Some(ParsedNode {
         name: { let n = s("ps"); if n.is_empty() { format!("{}:{}", host, port) } else { n } },
         protocol: "vmess".into(), host, port, tls,
@@ -139,8 +157,14 @@ fn parse_url_node(raw: &str, scheme: &str) -> Option<ParsedNode> {
     let sec = qget(&u, "security");
     let tls = matches!(sec.as_str(), "tls" | "reality") || matches!(scheme, "trojan"|"hysteria"|"hysteria2"|"tuic"|"anytls");
     let network = qget(&u, "type");
-    if matches!(network.as_str(), "ws"|"grpc"|"http"|"h2"|"tcp") { if !p.contains_key("network") { p.insert("network".into(), json!(network)); } }
+    if !network.trim().is_empty() && network.to_lowercase() != "none" && !p.contains_key("network") { p.insert("network".into(), json!(network.to_lowercase())); }
     if matches!(sec.as_str(), "tls"|"reality") && !p.contains_key("security") { p.insert("security".into(), json!(sec)); }
+    // VLESS REALITY: URI shares use pbk/sid; mirror them to canonical publicKey/shortId keys used by exporters.
+    if sec.eq_ignore_ascii_case("reality") {
+        let pbk = qget(&u, "pbk"); if !pbk.is_empty() { p.insert("publicKey".into(), json!(pbk)); }
+        let sid = qget(&u, "sid"); if !sid.is_empty() { p.insert("shortId".into(), json!(sid)); }
+        let fpv = qget(&u, "fp"); if !fpv.is_empty() { p.insert("fp".into(), json!(fpv)); }
+    }
     let sni = { let s = qget(&u,"sni"); if s.is_empty() { qget(&u,"peer") } else { s } };
     let name = dec(u.fragment().unwrap_or(""));
     let name = if name.is_empty() { format!("{}:{}", host, port) } else { name };
