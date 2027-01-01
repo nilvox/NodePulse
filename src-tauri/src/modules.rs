@@ -144,7 +144,7 @@ pub fn update_module(data_dir: &Path, id: &str) -> Result<Value, String> {
         let dir = module_dir(data_dir, id); fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         for i in 0..zip.len() {
             let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
-            let name = f.name().replace('\\', "/");
+            let name = f.name().map_err(|e| e.to_string())?.replace('\\', "/");
             let rel: Vec<&str> = name.split('/').filter(|x| !x.is_empty() && *x != "." && *x != "..").collect();
             if rel.is_empty() { continue; }
             let mut out = dir.clone();
@@ -163,7 +163,7 @@ pub fn update_module(data_dir: &Path, id: &str) -> Result<Value, String> {
     let mut picked: Option<(String, Vec<u8>)> = None;
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
-        let name = f.name().to_string();
+        let name = f.name().map(|n| n.to_string()).unwrap_or_default();
         let base = name.rsplit('/').next().unwrap_or(&name).to_lowercase();
         if base == d.exe.to_lowercase() || base.ends_with(".exe") {
             let mut buf = Vec::new(); f.read_to_end(&mut buf).map_err(|e| e.to_string())?;
