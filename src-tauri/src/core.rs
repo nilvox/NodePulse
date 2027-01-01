@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
-pub const APP_VERSION: &str = "0.7.18";
+pub const APP_VERSION: &str = "0.7.19";
 pub const DEFAULT_UPDATE_REPO: &str = "nilvox/NodePulse";
 pub const DEFAULT_CONVERT_PORT: u16 = 25500;
 pub const DEFAULT_TEST_URL: &str = "https://cp.cloudflare.com/generate_204";
@@ -636,8 +636,8 @@ fn system_proxy_from_registry() -> Option<String> {
 #[cfg(not(windows))]
 fn system_proxy_from_registry() -> Option<String> { None }
 
-fn fetch_once(url: &str, timeout_ms: u64, proxy: Option<&str>) -> Result<String, String> {
-    let timeout = Duration::from_millis(timeout_ms.clamp(5000, 120000));
+fn fetch_bytes_once(url: &str, timeout_ms: u64, proxy: Option<&str>, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let timeout = Duration::from_millis(timeout_ms.clamp(3000, 240000));
     let ua = format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 NodePulse/{}", APP_VERSION);
     let mut b = http_builder(timeout).user_agent(&ua);
     if let Some(p) = proxy {
@@ -649,12 +649,12 @@ fn fetch_once(url: &str, timeout_ms: u64, proxy: Option<&str>) -> Result<String,
         .set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.7").set("Cache-Control", "no-cache")
         .call().map_err(|e| match e {
             ureq::Error::Status(code, _) => { let hint = match code { 401|403=>"（订阅站拒绝访问，请检查订阅 Token 或地址）",404=>"（订阅地址不存在）",c if c>=500=>"（订阅站服务器错误，请稍后重试）",_=>""}; format!("订阅站返回 HTTP {code}{hint}") }
-            ureq::Error::Transport(t) => format!("订阅网络连接失败：{}（请确认代理/VPN 与系统代理设置）", t),
+            ureq::Error::Transport(t) => format!("订阅网络连接失败：{}", t),
         })?;
     let mut bytes = Vec::new();
-    resp.into_reader().take(26 * 1024 * 1024).read_to_end(&mut bytes).map_err(|e| format!("下载失败：{e}"))?;
-    if bytes.len() > 25 * 1024 * 1024 { return Err("订阅内容超过 25MB".into()); }
-    Ok(parser::decode_subscription_bytes(&bytes))
+    resp.into_reader().take((max_bytes + 1) as u64).read_to_end(&mut bytes).map_err(|e| format!("下载失败：{e}"))?;
+    if bytes.len() > max_bytes { return Err(format!("内容超过 {}MB 上限", max_bytes / (1024 * 1024))); }
+    Ok(bytes)
 }
 
 fn github_pages_mirrors(url: &str) -> Vec<String> {
@@ -675,48 +675,72 @@ fn github_pages_mirrors(url: &str) -> Vec<String> {
     out
 }
 
-/// 拉取订阅文本。
-/// proxy_setting 为空 / "auto"：依次尝试系统代理（环境变量 + Windows 系统代理）、本地内核端口、127.0.0.1:7890；
-/// 对 GitHub Pages 地址自动追加 jsDelivr CDN 镜像（main/master，路径原样及 dist/ 前缀）；最后尝试直连。
-/// "direct" / "off"：强制直连；其他值：作为 HTTP 代理地址使用（如 http://127.0.0.1:7890）。
-pub fn fetch_text(url: &str, timeout_ms: u64, proxy_setting: &str, kernel_port: u16) -> Result<String, String> {
+const SUB_MAX_BYTES: usize = 25 * 1024 * 1024;
+
+fn rule_fetch_bytes(url: &str, timeout_ms: u64, proxy_setting: &str, kernel_port: u16, max_bytes: usize) -> Result<(Vec<u8>, String), String> {
     let setting = proxy_setting.trim();
     let low = setting.to_lowercase();
-    let mut last_err = String::new();
-    if setting.is_empty() || low == "auto" {
-        let mut proxies: Vec<String> = Vec::new();
-        let mut pushp = |p: Option<String>, v: &mut Vec<String>| { if let Some(x) = p { if !v.contains(&x) { v.push(x); } } };
-        pushp(system_proxy_from_env(), &mut proxies);
-        pushp(system_proxy_from_registry(), &mut proxies);
-        pushp(Some(format!("http://127.0.0.1:{}", kernel_port)), &mut proxies);
-        pushp(Some("http://127.0.0.1:7890".to_string()), &mut proxies);
-        for p in &proxies {
-            match fetch_once(url, timeout_ms.min(20000), Some(p)) {
-                Ok(x) => return Ok(x),
-                Err(e) => last_err = format!("{} [{}]", e, p),
-            }
-        }
-        for m in github_pages_mirrors(url) {
-            match fetch_once(&m, timeout_ms, None) {
-                Ok(x) => return Ok(x),
-                Err(e) => last_err = format!("{} [{}]", e, m),
-            }
-        }
-        match fetch_once(url, timeout_ms, None) {
-            Ok(x) => Ok(x),
-            Err(e) => Err(format!("{} [直连]；已尝试 {} 条代理路径与 CDN 镜像。可在「设置 → 测速与下载地址 → 订阅拉取代理」中填写本地代理地址（例如 http://127.0.0.1:7890）", e, proxies.len())),
-        }
-    } else if low == "direct" || low == "off" || low == "直连" {
-        fetch_once(url, timeout_ms, None)
-    } else {
-        match normalize_proxy(setting) {
-            Some(p) => match fetch_once(url, timeout_ms, Some(&p)) {
-                Ok(x) => Ok(x),
-                Err(e) => Err(format!("{} [{}]；可在「设置 → 测速与下载地址 → 订阅拉取代理」中检查代理地址或改为留空自动", e, p)),
-            },
-            None => Err("订阅拉取代理格式不正确，请填写如 http://127.0.0.1:7890，或留空使用自动模式".into()),
+    if low == "direct" || low == "off" || low == "直连" {
+        let b = fetch_bytes_once(url, timeout_ms, None, max_bytes)?;
+        return Ok((b, "直连".into()));
+    }
+    if !setting.is_empty() && low != "auto" {
+        let p = normalize_proxy(setting).ok_or_else(|| "订阅拉取代理格式不正确，请填写如 http://127.0.0.1:7890，或留空使用自动模式".to_string())?;
+        let b = fetch_bytes_once(url, timeout_ms, Some(&p), max_bytes)
+            .map_err(|e| format!("{} [{}]；可在「设置 → 测速与下载地址 → 订阅拉取代理」中检查代理地址或改为留空自动", e, p))?;
+        return Ok((b, format!("手动代理 {}", p)));
+    }
+    // 自动规则：先直连（短超时）；只有在直连失败（被墙/超时）时才按规则走代理与镜像。
+    let short_to = timeout_ms.min(6000);
+    let mut last_err: String;
+    match fetch_bytes_once(url, short_to, None, max_bytes) {
+        Ok(b) => return Ok((b, "直连".into())),
+        Err(e) => last_err = format!("{} [直连 {}ms]", e, short_to),
+    }
+    let mut proxies: Vec<String> = Vec::new();
+    let mut pushp = |p: Option<String>, v: &mut Vec<String>| { if let Some(x) = p { if !v.contains(&x) { v.push(x); } } };
+    pushp(system_proxy_from_env(), &mut proxies);
+    pushp(system_proxy_from_registry(), &mut proxies);
+    pushp(Some(format!("http://127.0.0.1:{}", kernel_port)), &mut proxies);
+    pushp(Some("http://127.0.0.1:7890".to_string()), &mut proxies);
+    for p in &proxies {
+        match fetch_bytes_once(url, timeout_ms.min(20000), Some(p), max_bytes) {
+            Ok(b) => return Ok((b, format!("代理 {}", p))),
+            Err(e) => last_err = format!("{} [{}]", e, p),
         }
     }
+    for m in github_pages_mirrors(url) {
+        match fetch_bytes_once(&m, timeout_ms, None, max_bytes) {
+            Ok(b) => return Ok((b, format!("镜像 {}", m))),
+            Err(e) => last_err = format!("{} [{}]", e, m),
+        }
+    }
+    match fetch_bytes_once(url, timeout_ms, None, max_bytes) {
+        Ok(b) => Ok((b, "直连（长超时）".into())),
+        Err(e) => Err(format!("{} [直连长超时]；{} | 已尝试直连优先、{} 条代理路径与 CDN 镜像。可在「设置 → 测速与下载地址 → 订阅拉取代理」中填写本地代理地址（例如 http://127.0.0.1:7890）", last_err, e, proxies.len())),
+    }
+}
+
+/// 拉取订阅文本（规则：直连优先 → 失败再按规则走系统代理/内核端口/镜像/直连长超时）
+pub fn fetch_text(url: &str, timeout_ms: u64, proxy_setting: &str, kernel_port: u16) -> Result<String, String> {
+    fetch_text_via(url, timeout_ms, proxy_setting, kernel_port).map(|(text, _via)| text)
+}
+
+/// 拉取文本并返回实际使用的链路（用于内置下载器/诊断显示）。
+pub fn fetch_text_via(url: &str, timeout_ms: u64, proxy_setting: &str, kernel_port: u16) -> Result<(String, String), String> {
+    let (bytes, via) = rule_fetch_bytes(url, timeout_ms, proxy_setting, kernel_port, SUB_MAX_BYTES)?;
+    Ok((parser::decode_subscription_bytes(&bytes), via))
+}
+
+/// 拉取二进制内容（模块更新 / 版本检查），与订阅拉取使用同一套规则链路。
+pub fn fetch_bytes_via(url: &str, timeout_ms: u64, proxy_setting: &str, kernel_port: u16, max_bytes: usize) -> Result<(Vec<u8>, String), String> {
+    rule_fetch_bytes(url, timeout_ms, proxy_setting, kernel_port, max_bytes)
+}
+
+/// 清除子进程可能继承的代理环境变量，确保测速内核只按自己的配置直连目标节点。
+pub fn clear_proxy_env(cmd: &mut std::process::Command) {
+    for k in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] { cmd.env_remove(k); }
+    cmd.env("NO_PROXY", "*").env("no_proxy", "*");
 }
 pub fn http_builder(timeout: Duration) -> ureq::AgentBuilder {
     let b = ureq::AgentBuilder::new().timeout(timeout);

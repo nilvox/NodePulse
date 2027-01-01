@@ -106,24 +106,25 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
         }
         "refresh_all_subs" => return refresh_all(state),
         "check_update" => {
-            let repo = {
+            let (repo, sub_proxy, kport) = {
                 let core = state.lock().unwrap();
-                std::env::var("NODEPULSE_UPDATE_REPO").ok().filter(|x| !x.trim().is_empty())
-                    .unwrap_or_else(|| { let v = vstr(core.settings(), "updateRepo"); if v.trim().is_empty() { DEFAULT_UPDATE_REPO.to_string() } else { v } })
+                let repo = std::env::var("NODEPULSE_UPDATE_REPO").ok().filter(|x| !x.trim().is_empty())
+                    .unwrap_or_else(|| { let v = vstr(core.settings(), "updateRepo"); if v.trim().is_empty() { DEFAULT_UPDATE_REPO.to_string() } else { v } });
+                (repo, vstr(core.settings(), "subProxy"), vnum(core.settings(), "kernelPort", 7890.0) as u16)
             };
-            return check_update(&repo);
+            return check_update(&repo, &sub_proxy, kport);
         }
         "get_modules" => { let core = state.lock().unwrap(); return Ok(modules::list_modules(&core.data_dir)); }
         "check_module_update" => {
-            let dir = { state.lock().unwrap().data_dir.clone() };
+            let (dir, sub_proxy, kport) = { let core = state.lock().unwrap(); (core.data_dir.clone(), vstr(core.settings(), "subProxy"), vnum(core.settings(), "kernelPort", 7890.0) as u16) };
             let id = vstr(a, "id");
-            return modules::check_module(&dir, &id);
+            return modules::check_module(&dir, &id, &sub_proxy, kport);
         }
         "update_module" => {
-            let (dir, id) = { let core = state.lock().unwrap(); (core.data_dir.clone(), vstr(a, "id")) };
+            let (dir, id, sub_proxy, kport) = { let core = state.lock().unwrap(); (core.data_dir.clone(), vstr(a, "id"), vstr(core.settings(), "subProxy"), vnum(core.settings(), "kernelPort", 7890.0) as u16) };
             if id == "mihomo" { let mut core = state.lock().unwrap(); if let Some(mut s) = core.kernel.take() { s.stop(); } core.kernel_info = Value::Null; }
             if id == "converter" { crate::converter::stop(); }
-            let r = modules::update_module(&dir, &id)?;
+            let r = modules::update_module(&dir, &id, &sub_proxy, kport)?;
             let mut core = state.lock().unwrap();
             core.notify(&vstr(&r, "message"), "success"); core.emit_change();
             return Ok(r);
@@ -174,9 +175,9 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
             if !(url.starts_with("http://") || url.starts_with("https://")) { return Err("订阅地址需以 http:// 或 https:// 开头".into()); }
             let (sub_proxy, kport, data_dir) = { let c = state.lock().unwrap(); (vstr(c.settings(), "subProxy"), vnum(c.settings(), "kernelPort", 7890.0) as u16, c.data_dir.clone()) };
             let started = Instant::now();
-            return match crate::core::fetch_text(&url, 45000, &sub_proxy, kport) {
-                Err(e) => Ok(json!({"ok": false, "stage": "download", "error": e, "elapsedMs": started.elapsed().as_millis() as i64})),
-                Ok(text) => {
+            return match crate::core::fetch_text_via(&url, 45000, &sub_proxy, kport) {
+                Err(e) => Ok(json!({"ok": false, "stage": "download", "error": e, "via": "自动规则（直连优先→失败按规则走代理/镜像）", "elapsedMs": started.elapsed().as_millis() as i64})),
+                Ok((text, via)) => {
                     let bytes = text.len();
                     let mut parsed = parser::parse(&text);
                     if parsed.nodes.is_empty() { if let Some(clash) = crate::converter::convert_config_text(&data_dir, &text) { let p2 = parser::parse(&clash); if !p2.nodes.is_empty() { parsed = parser::ParseResult { format: "universal".into(), nodes: p2.nodes, skipped: p2.skipped + parsed.skipped, warnings: parsed.warnings, error: None }; } } }
@@ -187,7 +188,7 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
                     let _ = fs::create_dir_all(&dir);
                     let path = dir.join(format!("sub-{}.txt", now_ms()));
                     let saved = fs::write(&path, text.as_bytes()).ok().map(|_| path.to_string_lossy().to_string());
-                    Ok(json!({"ok": ok, "stage": "parse", "bytes": bytes, "elapsedMs": started.elapsed().as_millis() as i64, "format": parsed.format, "nodes": parsed.nodes.len(), "skipped": parsed.skipped, "warnings": parsed.warnings, "error": if ok { Value::Null } else { json!(err.unwrap_or_else(|| "没有解析到支持的节点".into())) }, "sample": sample, "savedPath": saved}))
+                    Ok(json!({"ok": ok, "stage": "parse", "bytes": bytes, "via": via, "elapsedMs": started.elapsed().as_millis() as i64, "format": parsed.format, "nodes": parsed.nodes.len(), "skipped": parsed.skipped, "warnings": parsed.warnings, "error": if ok { Value::Null } else { json!(err.unwrap_or_else(|| "没有解析到支持的节点".into())) }, "sample": sample, "savedPath": saved}))
                 }
             }
         }
@@ -736,19 +737,18 @@ fn normalize_update_repo(raw: &str) -> R<String> {
     if parts.len() < 2 { return Err(format!("无法识别发布仓库：{}（需要 owner/repo）", raw)); }
     Ok(format!("{}/{}", parts[0], parts[1]))
 }
-fn check_update(raw_repo: &str) -> R<Value> {
+fn check_update(raw_repo: &str, proxy_setting: &str, kernel_port: u16) -> R<Value> {
     use std::io::Read;
     let repo = normalize_update_repo(raw_repo)?;
     let api = format!("https://api.github.com/repos/{}/releases/latest", repo);
-    let agent = http_builder(Duration::from_secs(15)).user_agent(&format!("NodePulse/{}", APP_VERSION)).build();
-    let resp = match agent.get(&api).set("Accept", "application/vnd.github+json").set("X-GitHub-Api-Version", "2022-11-28").call() {
-        Ok(r) => r,
-        Err(ureq::Error::Status(404, _)) => return Err(format!("发布仓库 github.com/{} 还没有发布 Release，或仓库不存在。请先建仓库并发布 Release（附带 NodePulse x64 setup.exe）", repo)),
-        Err(ureq::Error::Status(code, _)) => return Err(format!("GitHub Releases 查询失败：HTTP {code}（若为 403 可能是 API 限流，请稍后重试）")),
-        Err(ureq::Error::Transport(t)) => return Err(format!("无法连接 GitHub：{t}")),
-    };
-    let mut body = String::new();
-    resp.into_reader().take(2 * 1024 * 1024).read_to_string(&mut body).map_err(|e| format!("读取 Release 信息失败：{e}"))?;
+    // 版本检查属于拉取类：直连优先，失败按规则走系统代理/内核端口/镜像
+    let (raw, _via) = crate::core::fetch_bytes_via(&api, 15000, proxy_setting, kernel_port, 2 * 1024 * 1024).map_err(|e| {
+        let es = e.to_string();
+        if es.contains("HTTP 404") { format!("发布仓库 github.com/{} 还没有发布 Release，或仓库不存在。请先建仓库并发布 Release（附带 NodePulse x64 setup.exe）", repo) }
+        else if es.contains("HTTP 4") { format!("GitHub Releases 查询失败：{}（若为 403 可能是 API 限流，请稍后重试）", es) }
+        else { format!("无法连接 GitHub：{}", es) }
+    })?;
+    let body = String::from_utf8_lossy(&raw).to_string();
     let v: Value = serde_json::from_str(&body).map_err(|e| format!("Release 数据不是有效 JSON：{e}"))?;
     let tag = vstr(&v, "tag_name");
     if tag.trim().is_empty() { return Err("GitHub Release 缺少 tag_name".into()); }

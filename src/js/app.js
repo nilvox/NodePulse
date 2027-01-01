@@ -540,7 +540,7 @@ function renderSettings() {
       <div class="settings-grid">
         <div class="settings-main">
           <section class="card setting-card">
-            <div class="setting-head"><div class="setting-icon">${ic("pulse")}</div><div><h3>测试行为</h3><p>决定节点是否可用，以及批量测试的速度。</p></div></div>
+            <div class="setting-head"><div class="setting-icon">${ic("pulse")}</div><div><h3>测试行为</h3><p>决定节点是否可用，以及批量测试的速度。测速与探测一律直连（经本地回环内核连接被测节点），不走系统代理；只有订阅拉取在直连失败时才按规则走代理/镜像。</p></div></div>
             ${settingRow("测试模式", "TCP / TLS 检测服务器握手；QUIC / UDP 适合 Hysteria、TUIC；HTTP 模式当前使用 TCP 连通性兜底。", `<select data-setting="mode">${[
               ["tcp", "TCP 连接"],
               ["tls", "TCP + TLS"],
@@ -1749,7 +1749,7 @@ async function handleAction(action, el, event) {
           if (!r || !r.ok) {
             if (box) box.innerHTML = `<div class="form-error"><b>${r && r.stage === "download" ? "① 下载失败" : "② 解析失败"}</b>（${fmt(r?.elapsedMs || 0)} ms）<br>${esc(r?.error || "未知错误")}${r?.bytes ? `<br>已下载 ${bytesLabel(r.bytes)}，但未能解析出节点` : ""}</div>`;
           } else if (box) {
-            box.innerHTML = `<div class="lan-status on"><span class="engine-dot"></span><div><b>下载 + 解析成功</b><small>下载 ${bytesLabel(r.bytes)} · 用时 ${fmt(r.elapsedMs)} ms · 格式 ${esc(r.format || "未知")} · 解析 ${fmt(r.nodes)} 个节点${r.skipped ? ` · 跳过 ${fmt(r.skipped)} 行` : ""}</small></div></div>
+            box.innerHTML = `<div class="lan-status on"><span class="engine-dot"></span><div><b>下载 + 解析成功</b><small>下载 ${bytesLabel(r.bytes)} · 用时 ${fmt(r.elapsedMs)} ms${r.via ? ` · 链路 ${esc(r.via)}` : ""} · 格式 ${esc(r.format || "未知")} · 解析 ${fmt(r.nodes)} 个节点${r.skipped ? ` · 跳过 ${fmt(r.skipped)} 行` : ""}</small></div></div>
               ${r.warnings && r.warnings.length ? `<div class="hint">警告：${esc(String(r.warnings.join("；")).slice(0, 300))}</div>` : ""}
               ${r.sample && r.sample.length ? `<div class="lan-url-row"><div><small>样例节点</small><code>${esc(r.sample.join(" | ").slice(0, 300))}</code></div></div>` : ""}
               ${r.savedPath ? `<div class="lan-url-row"><div><small>已保存到</small><code>${esc(r.savedPath)}</code></div><button class="icon-btn bordered" data-action="copy" data-copy="${esc(r.savedPath)}" title="复制路径">${ic("copy")}</button></div>` : ""}`;

@@ -110,7 +110,8 @@ pub fn run_singbox_test(node: &Value, exe: &std::path::Path, url: &str, timeout_
 
     let err_path = dir.join("sb.err"); let err_file = std::fs::File::create(&err_path).ok(); let out_file = err_file.as_ref().and_then(|f| f.try_clone().ok());
     let mut cmd = Command::new(exe); cmd.arg("run").arg("-c").arg(&cfg_path).stdin(Stdio::null()).stdout(out_file.map(Stdio::from).unwrap_or_else(Stdio::null)).stderr(err_file.map(Stdio::from).unwrap_or_else(Stdio::null));
-    #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x08000000); }
+    crate::core::clear_proxy_env(&mut cmd);
+        #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x08000000); }
     let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => return json!({"status":"failed","latencyMs":null,"error":format!("启动 sing-box 失败：{e}"),"ip":null}) };
     let mut up = false; let wait = Instant::now();
     while wait.elapsed() < Duration::from_secs(5) { if TcpStream::connect_timeout(&format!("127.0.0.1:{}",port).parse().unwrap(), Duration::from_millis(120)).is_ok() { up = true; break; } if let Ok(Some(_)) = child.try_wait() { break; } std::thread::sleep(Duration::from_millis(120)); }
@@ -158,7 +159,8 @@ pub fn run_xray_test(node: &Value, exe: &std::path::Path, url: &str, timeout_ms:
     if std::fs::write(&cfg_path, serde_json::to_vec(&cfg).unwrap_or_default()).is_err() { return json!({"status":"failed","latencyMs":null,"error":"写入 Xray 配置失败","ip":null}); }
     let err_path = dir.join("xray.err"); let err_file = std::fs::File::create(&err_path).ok(); let out_file = err_file.as_ref().and_then(|f| f.try_clone().ok());
     let mut cmd = Command::new(exe); cmd.arg("run").arg("-c").arg(&cfg_path).stdin(Stdio::null()).stdout(out_file.map(Stdio::from).unwrap_or_else(Stdio::null)).stderr(err_file.map(Stdio::from).unwrap_or_else(Stdio::null));
-    #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x08000000); }
+    crate::core::clear_proxy_env(&mut cmd);
+        #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x08000000); }
     let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => return json!({"status":"failed","latencyMs":null,"error":format!("启动 Xray 失败：{e}"),"ip":null}) };
     let mut up = false; let started = Instant::now();
     while started.elapsed() < Duration::from_secs(5) { if TcpStream::connect_timeout(&format!("127.0.0.1:{}",port_in).parse().unwrap(), Duration::from_millis(120)).is_ok() { up = true; break; } if let Ok(Some(_)) = child.try_wait() { break; } std::thread::sleep(Duration::from_millis(120)); }

@@ -2058,7 +2058,7 @@ dependencies = [
 
 [[package]]
 name = "nodepulse"
-version = "0.7.18"
+version = "0.7.19"
 dependencies = [
  "base64 0.22.1",
  "clipboard-win",

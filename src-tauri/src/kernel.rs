@@ -103,7 +103,8 @@ impl KernelSession {
             let out_file = err_file.as_ref().and_then(|f| f.try_clone().ok());
             let mut cmd = Command::new(&bin);
             cmd.arg("-d").arg(&dir).arg("-f").arg(dir.join("config.yaml")).stdin(Stdio::null()).stdout(out_file.map(Stdio::from).unwrap_or_else(Stdio::null)).stderr(err_file.map(Stdio::from).unwrap_or_else(Stdio::null));
-            #[cfg(windows)] { cmd.creation_flags(0x08000000); }
+            crate::core::clear_proxy_env(&mut cmd);
+        #[cfg(windows)] { cmd.creation_flags(0x08000000); }
             let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => { last_err = format!("启动 mihomo 失败：{e}"); if fixed_port.is_none() { release_port(port); } release_port(ctrl_port); let _ = fs::remove_dir_all(&dir); continue; } };
             let ok = wait_port(port, timeout_ms.max(3000)) && wait_port(ctrl_port, 1500);
             let alive = matches!(child.try_wait(), Ok(None));
@@ -162,6 +163,7 @@ impl AuxSession {
         let dir = std::env::temp_dir().join(format!("np-sb-push-{}", uuid::Uuid::new_v4())); fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let cfg = dir.join("config.json"); fs::write(&cfg, serde_json::to_vec(&v).unwrap_or_default()).map_err(|e| e.to_string())?;
         let mut cmd = Command::new(&exe); cmd.arg("run").arg("-c").arg(&cfg).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        crate::core::clear_proxy_env(&mut cmd);
         #[cfg(windows)] { cmd.creation_flags(0x08000000); }
         let mut child = cmd.spawn().map_err(|e| format!("启动 sing-box 失败：{e}"))?;
         if !wait_port(port, 6000) { let _ = child.kill(); return Err("sing-box 推送启动超时".into()); }
@@ -194,6 +196,7 @@ impl AuxSession {
         let dir = std::env::temp_dir().join(format!("np-xr-push-{}", uuid::Uuid::new_v4())); fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let cfgp = dir.join("config.json"); fs::write(&cfgp, serde_json::to_vec(&cfg).unwrap_or_default()).map_err(|e| e.to_string())?;
         let mut cmd = Command::new(&exe); cmd.arg("run").arg("-c").arg(&cfgp).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        crate::core::clear_proxy_env(&mut cmd);
         #[cfg(windows)] { cmd.creation_flags(0x08000000); }
         let mut child = cmd.spawn().map_err(|e| format!("启动 Xray 失败：{e}"))?;
         if !wait_port(port, 6000) { let _ = child.kill(); return Err("Xray 推送启动超时".into()); }

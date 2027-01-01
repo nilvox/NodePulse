@@ -75,16 +75,15 @@ pub fn list_modules(data_dir: &Path) -> Value {
     list.insert(0, json!({"id":"shell","name":"NodePulse 壳与界面","repo":"nilvox/NodePulse","version":APP_VERSION,"installed":true,"source":"bundled","description":"界面、列表、任务调度与协议路由。","protocols":"不直接实现节点协议；协议由独立内核模块负责。"}));
     json!({"modules": list, "dataDir": data_dir.join("modules").to_string_lossy()})
 }
-pub fn check_module(data_dir: &Path, id: &str) -> Result<Value, String> {
+pub fn check_module(data_dir: &Path, id: &str, proxy_setting: &str, kernel_port: u16) -> Result<Value, String> {
     let d = def(id).ok_or_else(|| format!("未知模块：{id}"))?;
     let api = format!("https://api.github.com/repos/{}/releases/latest", d.repo);
-    let agent = http_builder(Duration::from_secs(20)).user_agent(&format!("NodePulse/{}", APP_VERSION)).build();
-    let resp = agent.get(&api).set("Accept", "application/vnd.github+json").call().map_err(|e| match e {
-        ureq::Error::Status(code, _) => format!("{} 更新检查失败：HTTP {code}", d.name),
-        ureq::Error::Transport(t) => format!("{} 更新检查失败：{}", d.name, t),
-    })?;
-    let mut body = String::new(); resp.into_reader().take(2 * 1024 * 1024).read_to_string(&mut body).map_err(|e| e.to_string())?;
+    // 拉取类请求：直连优先，被墙/失败时按规则走系统代理/内核端口/镜像
+    let (raw, via) = crate::core::fetch_bytes_via(&api, 20000, proxy_setting, kernel_port, 2 * 1024 * 1024)
+        .map_err(|e| format!("{} 更新检查失败：{}", d.name, e))?;
+    let body = String::from_utf8_lossy(&raw).to_string();
     let v: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+    let _ = via;
     let tag = vstr(&v, "tag_name"); let latest = tag.trim().trim_start_matches(['v', 'V']).to_string();
     let mut info = module_info(data_dir, id);
     let cur = info.get("version").and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -109,12 +108,11 @@ pub fn check_module(data_dir: &Path, id: &str) -> Result<Value, String> {
     if picked.is_none() { info["message"] = json!(format!("{}：最新 Release v{} 未找到匹配 Windows 资产", d.name, latest)); }
     Ok(info)
 }
-pub fn update_module(data_dir: &Path, id: &str) -> Result<Value, String> {
+pub fn update_module(data_dir: &Path, id: &str, proxy_setting: &str, kernel_port: u16) -> Result<Value, String> {
     let d = def(id).ok_or_else(|| format!("未知模块：{id}"))?;
-    let checked = check_module(data_dir, id)?;
+    let checked = check_module(data_dir, id, proxy_setting, kernel_port)?;
     let url = vstr(&checked, "downloadUrl"); let version = vstr(&checked, "latest");
     if url.is_empty() { return Err(format!("{} 的最新 Release 没有 Windows 资产", d.name)); }
-    let agent = http_builder(Duration::from_secs(240)).user_agent(&format!("NodePulse/{}", APP_VERSION)).build();
     let mut candidates: Vec<String> = Vec::new();
     if let Ok(custom) = std::env::var("NODEPULSE_GH_MIRROR") {
         let m = custom.trim().trim_end_matches('/');
@@ -125,16 +123,12 @@ pub fn update_module(data_dir: &Path, id: &str) -> Result<Value, String> {
     let mut bytes = Vec::new();
     let mut last_err = String::new();
     for cand in &candidates {
-        match agent.get(cand).call() {
-            Ok(resp) => {
-                let mut buf = Vec::new();
-                match resp.into_reader().take(160 * 1024 * 1024).read_to_end(&mut buf) {
-                    Ok(n) if n > 1024 && buf.starts_with(b"PK") => { bytes = buf; last_err.clear(); break; }
-                    Ok(_) => { last_err = "下载内容不是有效 ZIP（可能被镜像限流）".into(); }
-                    Err(e) => { last_err = format!("读取下载数据失败：{e}"); }
-                }
+        match crate::core::fetch_bytes_via(cand, 240000, proxy_setting, kernel_port, 160 * 1024 * 1024) {
+            Ok((buf, _via)) => {
+                if buf.len() > 1024 && buf.starts_with(b"PK") { bytes = buf; last_err.clear(); break; }
+                last_err = "下载内容不是有效 ZIP（可能被镜像限流）".into();
             }
-            Err(e) => { last_err = format!("{}", e); }
+            Err(e) => { last_err = e; }
         }
     }
     if bytes.is_empty() { return Err(format!("下载 {} 失败（已尝试镜像与直连）：{}", d.name, last_err)); }
