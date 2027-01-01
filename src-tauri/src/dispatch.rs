@@ -178,7 +178,8 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
                 Err(e) => Ok(json!({"ok": false, "stage": "download", "error": e, "elapsedMs": started.elapsed().as_millis() as i64})),
                 Ok(text) => {
                     let bytes = text.len();
-                    let parsed = parser::parse(&text);
+                    let mut parsed = parser::parse(&text);
+                    if parsed.nodes.is_empty() { if let Some(clash) = crate::converter::convert_config_text(&data_dir, &text) { let p2 = parser::parse(&clash); if !p2.nodes.is_empty() { parsed = parser::ParseResult { format: "universal".into(), nodes: p2.nodes, skipped: p2.skipped + parsed.skipped, warnings: parsed.warnings, error: None }; } } }
                     let err = parsed.error.clone();
                     let ok = err.is_none() && !parsed.nodes.is_empty();
                     let sample: Vec<String> = parsed.nodes.iter().take(3).map(|n| n.name.clone()).collect();
@@ -373,7 +374,7 @@ fn dispatch(app: &AppHandle, state: &Arc<Mutex<Core>>, cmd: &str, a: &Value) -> 
 }
 
 fn refresh_one(state: &Arc<Mutex<Core>>, id: &str) -> R<Value> {
-    let (url, sub_name, sub_proxy, kernel_port) = {
+    let (url, sub_name, sub_proxy, kernel_port, data_dir) = {
         let mut core = state.lock().unwrap();
         if core.is_testing.load(Ordering::SeqCst) { return Err("正在测试中，先停止当前批次".into()); }
         let sub = core.subs().iter().find(|s| vstr(s,"id") == id).cloned().ok_or_else(|| "订阅不存在".to_string())?;
@@ -382,9 +383,9 @@ fn refresh_one(state: &Arc<Mutex<Core>>, id: &str) -> R<Value> {
         if core.refreshing.contains(id) { return Err("这个订阅正在刷新，请稍候".into()); }
         core.refreshing.insert(id.to_string());
         let (sub_proxy, kernel_port) = (vstr(core.settings(),"subProxy"), vnum(core.settings(),"kernelPort",7890.0) as u16);
-        (url, vstr(&sub,"name"), sub_proxy, kernel_port)
+        (url, vstr(&sub,"name"), sub_proxy, kernel_port, core.data_dir.clone())
     };
-    let fetched = fetch_text(&url, 45000, &sub_proxy, kernel_port).and_then(|text| { assert_subscription_text(&text)?; let parsed = parser::parse(&text); if parsed.nodes.is_empty() { Err(parsed.error.unwrap_or_else(|| "没有解析到支持的节点".into())) } else { Ok(parsed) } });
+    let fetched = fetch_text(&url, 45000, &sub_proxy, kernel_port).and_then(|text| { assert_subscription_text(&text)?; let mut parsed = parser::parse(&text); if parsed.nodes.is_empty() { if let Some(clash) = crate::converter::convert_config_text(&data_dir, &text) { let p2 = parser::parse(&clash); if !p2.nodes.is_empty() { parsed = parser::ParseResult { format: "universal".into(), nodes: p2.nodes, skipped: p2.skipped + parsed.skipped, warnings: parsed.warnings, error: None }; } } } if parsed.nodes.is_empty() { Err(parsed.error.unwrap_or_else(|| "没有解析到支持的节点".into())) } else { Ok(parsed) } });
     let mut core = state.lock().unwrap();
     core.refreshing.remove(id);
     match fetched {

@@ -2,9 +2,9 @@
 
 > 轻量、现代的 Windows 桌面代理节点管理工具：订阅导入与测速、多协议内核推送、局域网订阅分享、双引擎订阅转换。基于 Tauri 2 + Rust 构建，界面为原生前端。
 
-当前版本：**v0.7.14**　平台：Windows 10/11 x64（WebView2）
+当前版本：**v0.7.15**　平台：Windows 10/11 x64（WebView2）
 
-[![Release](https://img.shields.io/badge/release-v0.7.14-blue)](https://github.com/nilvox/NodePulse/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.7.15-blue)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://github.com/nilvox/NodePulse/releases/latest)
 [![Built with Tauri](https://img.shields.io/badge/Tauri-2-24C8DB)](https://tauri.app/)
 
@@ -27,8 +27,8 @@
 
 | 包 | 说明 |
 | --- | --- |
-| `NodePulse_0.7.14_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
-| `NodePulse-0.7.14-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
+| `NodePulse_0.7.15_x64-setup.exe` | NSIS 安装包，按当前用户安装，内置 WebView2 引导程序 |
+| `NodePulse-0.7.15-x64-portable.zip` | 免安装便携包，解压后直接运行 `NodePulse.exe` |
 
 > 便携包已包含运行所需的协议内核、转换引擎、文档与自检清单，不包含任何用户数据、订阅或节点。
 
@@ -184,7 +184,7 @@ npm run build
 构建产物位于：
 
 - `src-tauri/target/release/nodepulse.exe`
-- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.14_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/NodePulse_0.7.15_x64-setup.exe`
 
 > 仓库中不包含体积较大的第三方内核二进制，构建前请从 Release 便携包中提取 `resources/` 目录，或从各上游项目获取对应版本。模块版本以 `src-tauri/src/modules.rs` 为准。
 
@@ -198,6 +198,14 @@ npm run build
 - **README 截图脱敏**：所有预览截图均使用合成演示数据生成（文档保留 IP `203.0.113.x`、`demo.example.com`、随机演示令牌），不来自任何真实用户环境。
 
 ---
+
+## v0.7.15 更新
+
+- **导入解析与转换格式对齐（全部客户端配置文件）**：
+  - 原生新增 Quantumult X `[server_local]` 解析（`vless=` / `vmess=` / `trojan=` / `shadowsocks=` / `http` / `socks5` / `hysteria2` / `tuic` / `anytls` 行，含 REALITY public-key/short-id、obfs ws/tls、tls-host、flow、tag），`target=quanx` 的输出可直接粘回 NodePulse 导入；
+  - **万能导入回退**：原生解析器（URI 列表 / Base64 / Clash YAML / sing-box JSON / Quantumult X）解析不出节点时，自动把原文交给内置 `subconverter-ng convert --target clash --list` 做格式识别与转换，再解析其 Clash 输出 —— Surge、Shadowrocket、Loon、Surfboard 等客户端配置均可导入/探测/刷新；Clash 输出保留 `rawClash` 原样字段，mihomo / sing-box 支持的节点协议（vless / vmess / trojan / ss / ssr / hysteria2 / tuic / anytls / snell / wireguard 等出现在 Clash 配置里的类型）都会被接收并推送。
+  - `probe_subscription`（订阅下载器）与 `refresh`（刷新订阅）同样走该回退；结果 format 显示为 `universal`。
+- 实测：QuanX 8.3MB 输出原生解析 8,954 节点 / 0 跳过；Surge 示例 3 节点、Shadowrocket 示例 2 节点、Loon 示例 1 节点、QuanX 文件经 subconverter-ng 回退 3,806 节点。
 
 ## v0.7.14 更新
 

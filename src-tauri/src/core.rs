@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
-pub const APP_VERSION: &str = "0.7.14";
+pub const APP_VERSION: &str = "0.7.15";
 pub const DEFAULT_UPDATE_REPO: &str = "nilvox/NodePulse";
 pub const DEFAULT_CONVERT_PORT: u16 = 25500;
 pub const DEFAULT_TEST_URL: &str = "https://cp.cloudflare.com/generate_204";
@@ -456,9 +456,23 @@ impl Core {
             "lastTestedAt": Value::Null, "resolvedIp": Value::Null, "countryCode": Value::Null,
             "speedMBps": Value::Null, "speedError": Value::Null, "addedAt": now_ms()})
     }
+    /// Parse any supported subscription / client config text. Native parsers first
+    /// (URI / base64 / Clash / sing-box / Quantumult X); if nothing matches, let the bundled
+    /// subconverter-ng CLI try every input format it understands and re-parse the Clash list.
+    pub fn parse_subscription_text(&self, text: &str) -> parser::ParseResult {
+        let parsed = parser::parse(text);
+        if !parsed.nodes.is_empty() { return parsed; }
+        if let Some(clash) = crate::converter::convert_config_text(&self.data_dir, text) {
+            let p2 = parser::parse(&clash);
+            if !p2.nodes.is_empty() {
+                return parser::ParseResult { format: "universal".into(), nodes: p2.nodes, skipped: p2.skipped + parsed.skipped, warnings: parsed.warnings, error: None };
+            }
+        }
+        parsed
+    }
     pub fn import_text(&mut self, text: &str, name: &str, url: &str) -> Result<Value, String> {
         assert_subscription_text(text)?;
-        let parsed = parser::parse(text);
+        let parsed = self.parse_subscription_text(text);
         if parsed.nodes.is_empty() { return Err(parsed.error.unwrap_or_else(|| "没有解析到支持的节点".into())); }
         let sub_id = uuid::Uuid::new_v4().to_string();
         let sub_name = if name.trim().is_empty() { if parsed.format.is_empty() { "订阅".into() } else { parsed.format.clone() } } else { name.trim().to_string() };

@@ -208,6 +208,121 @@ pub fn decode_subscription_bytes(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).to_string()
 }
 
+fn qx_kv(rest: &str) -> Vec<(String, String)> {
+    rest.split(',').map(|p| p.trim()).filter_map(|kv| {
+        let (k, v) = kv.split_once('=')?;
+        Some((k.trim().to_lowercase(), v.trim().to_string()))
+    }).collect()
+}
+
+/// Parse Quantumult X `[server_local]` lines (as produced by `target=quanx`), e.g.
+/// `vless=host:port, method=none, password=<uuid>, obfs=over-tls, tls-host=..., public-key=..., short-id=..., flow=..., tag=name`
+fn parse_quantumultx(text: &str) -> Vec<ParsedNode> {
+    let mut nodes = Vec::new();
+    let has_header = text.lines().any(|l| l.trim().eq_ignore_ascii_case("[server_local]"));
+    let mut in_local = !has_header;
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') { continue; }
+        if line.starts_with('[') { in_local = line.eq_ignore_ascii_case("[server_local]"); continue; }
+        if !in_local { continue; }
+        let Some((typ, rest)) = line.split_once('=') else { continue };
+        let typ = typ.trim().to_lowercase();
+        let (addr, kvs) = match rest.split_once(',') { Some((a, b)) => (a.trim(), qx_kv(b)), None => (rest.trim(), Vec::new()) };
+        let (host, port) = match addr.rsplit_once(':') {
+            Some((h, p)) => (h.trim().trim_matches(|c| c == '[' || c == ']').to_string(), p.trim().parse::<u16>().unwrap_or(0)),
+            None => continue,
+        };
+        if host.is_empty() || port == 0 { continue; }
+        let get = |k: &str| -> String { kvs.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone()).unwrap_or_default() };
+        let tag = get("tag");
+        let name = if tag.is_empty() { format!("{}:{}", host, port) } else { tag };
+        let tls_host = { let t = get("tls-host"); if t.is_empty() { get("obfs-host") } else { t } };
+        let obfs = get("obfs").to_lowercase();
+        let mut params = Map::new();
+        let mut tls = false;
+        let mut sni: Option<String> = None;
+        let mut network = String::new();
+        let proto = match typ.as_str() {
+            "vless" => {
+                params.insert("uuid".into(), json!(get("password")));
+                let flow = get("flow"); if !flow.is_empty() { params.insert("flow".into(), json!(flow)); }
+                if obfs == "over-tls" || obfs == "wss" || !tls_host.is_empty() { tls = true; }
+                if obfs == "ws" || obfs == "wss" { network = "ws".into(); }
+                if obfs == "http" { network = "http".into(); }
+                if !tls_host.is_empty() { sni = Some(tls_host.clone()); }
+                let pk = { let a = get("public-key"); if a.is_empty() { get("publickey") } else { a } };
+                if !pk.is_empty() {
+                    let sid = { let s = get("short-id"); if s.is_empty() { get("shortid") } else { s } };
+                    params.insert("publicKey".into(), json!(pk));
+                    params.insert("shortId".into(), json!(sid));
+                    params.insert("security".into(), json!("reality"));
+                }
+                "vless"
+            }
+            "vmess" => {
+                params.insert("uuid".into(), json!(get("password")));
+                let m = get("method"); params.insert("scy".into(), json!(if m.is_empty() { "auto".to_string() } else { m }));
+                if obfs == "ws" || obfs == "wss" { network = "ws".into(); tls = tls || obfs == "wss"; }
+                if get("tls-verification") == "true" || !get("tls-host").is_empty() { tls = true; }
+                if !get("tls-host").is_empty() { sni = Some(get("tls-host")); }
+                "vmess"
+            }
+            "trojan" => {
+                params.insert("password".into(), json!(get("password")));
+                tls = true;
+                if !tls_host.is_empty() { sni = Some(tls_host.clone()); }
+                if obfs == "ws" || obfs == "wss" { network = "ws".into(); }
+                "trojan"
+            }
+            "shadowsocks" | "ss" => {
+                params.insert("method".into(), json!(get("method")));
+                params.insert("password".into(), json!(get("password")));
+                "ss"
+            }
+            "hysteria2" | "hy2" | "hysteria" => {
+                let pw = { let a = get("auth"); if a.is_empty() { get("password") } else { a } };
+                params.insert("password".into(), json!(pw));
+                tls = true;
+                if !tls_host.is_empty() { sni = Some(tls_host.clone()); }
+                if typ == "hysteria" { "hysteria" } else { "hysteria2" }
+            }
+            "tuic" => {
+                let pw = get("password");
+                let uuid = { let u = get("uuid"); if u.is_empty() { pw.clone() } else { u } };
+                params.insert("uuid".into(), json!(uuid));
+                params.insert("password".into(), json!(pw));
+                tls = true;
+                if !tls_host.is_empty() { sni = Some(tls_host.clone()); }
+                "tuic"
+            }
+            "anytls" => {
+                params.insert("password".into(), json!(get("password")));
+                tls = true;
+                if !tls_host.is_empty() { sni = Some(tls_host.clone()); }
+                "anytls"
+            }
+            "http" | "socks5" | "socks" => {
+                let u = get("username"); let pw = get("password");
+                if !u.is_empty() { params.insert("username".into(), json!(u)); }
+                if !pw.is_empty() { params.insert("password".into(), json!(pw)); }
+                if obfs == "over-tls" { tls = true; }
+                if !tls_host.is_empty() { sni = Some(tls_host.clone()); }
+                if typ == "http" { "http" } else { "socks5" }
+            }
+            _ => continue,
+        };
+        if !network.is_empty() { params.insert("network".into(), json!(network.clone())); }
+        if network == "ws" {
+            let path = { let a = get("obfs-uri"); if a.is_empty() { get("obfs-path") } else { a } };
+            if !path.is_empty() { params.insert("path".into(), json!(path)); }
+            let hosth = get("obfs-host"); if !hosth.is_empty() { params.insert("host".into(), json!(hosth)); }
+        }
+        nodes.push(ParsedNode { name, protocol: proto.to_string(), host, port, tls, sni, raw_uri: None, raw_clash: None, raw_outbound: None, params: Value::Object(params) });
+    }
+    nodes
+}
+
 pub fn parse(text: &str) -> ParseResult {
     let mut text = text.trim_start_matches('\u{feff}').trim().to_string();
     if text.is_empty() {
@@ -215,7 +330,7 @@ pub fn parse(text: &str) -> ParseResult {
     }
     let mut format = "uri".to_string();
     // A base64 subscription is one long token without a scheme or YAML.
-    if !text.contains("://") && !text.contains("proxies:") {
+    if !text.contains("://") && !text.contains("proxies:") && !text.contains("[server_local]") && !text.trim_start().starts_with("vless=") && !text.trim_start().starts_with("vmess=") && !text.trim_start().starts_with("trojan=") && !text.trim_start().starts_with("shadowsocks=") {
         let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
         if compact.len() > 16 {
             if let Ok(decoded) = B64.decode(&compact).or_else(|_| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&compact)) {
@@ -225,7 +340,10 @@ pub fn parse(text: &str) -> ParseResult {
     }
     let mut nodes = Vec::new();
     let mut skipped = 0usize;
-    if text.contains("proxies:") {
+    if text.contains("[server_local]") || text.lines().take(40).any(|l| { let t = l.trim(); t.starts_with("vless=") || t.starts_with("vmess=") || t.starts_with("trojan=") || t.starts_with("shadowsocks=") }) {
+        format = "quantumultx".to_string();
+        nodes = parse_quantumultx(&text);
+    } else if text.contains("proxies:") {
         format = "clash".to_string();
         match serde_yaml::from_str::<serde_yaml::Value>(&text) {
             Ok(y) => {

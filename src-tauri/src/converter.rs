@@ -19,6 +19,26 @@ fn child_mutex() -> &'static Mutex<Option<Child>> { CHILD.get_or_init(|| Mutex::
 fn port_mutex() -> &'static Mutex<u16> { ACTIVE_PORT.get_or_init(|| Mutex::new(0)) }
 fn ext_child_mutex() -> &'static Mutex<Option<Child>> { EXT_CHILD.get_or_init(|| Mutex::new(None)) }
 
+/// Universal config-text import fallback: feed any client config text (Surge / Shadowrocket /
+/// Loon / Surfboard / Quantumult X / Clash / sing-box / V2Ray ...) to the bundled
+/// `subconverter-ng convert` CLI and return a Clash `proxies:` YAML list.
+pub fn convert_config_text(data_dir: &Path, text: &str) -> Option<String> {
+    let exe = modules::active_exe(data_dir, "converter")?;
+    let dir = std::env::temp_dir().join(format!("np-import-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).ok()?;
+    let fp = dir.join("input.txt");
+    std::fs::write(&fp, text.as_bytes()).ok()?;
+    let mut cmd = Command::new(&exe);
+    cmd.arg("convert").arg("-url").arg(&fp).arg("-target").arg("clash").arg("-list").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    #[cfg(windows)] { cmd.creation_flags(0x08000000); }
+    let out = cmd.output().ok();
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = out?;
+    if !out.status.success() { return None; }
+    let s = String::from_utf8_lossy(&out.stdout).to_string();
+    if s.trim().is_empty() { None } else { Some(s) }
+}
+
 pub fn is_running() -> bool {
     let mut guard = child_mutex().lock().unwrap();
     if let Some(ch) = guard.as_mut() {
